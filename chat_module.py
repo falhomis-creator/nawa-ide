@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, checkpoints, cli_gate, compaction, executor, loop, mentions, modes, turn_context as tctx
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, compaction, executor, loop, mcp_tools, mentions, modes, turn_context as tctx
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
@@ -374,6 +374,7 @@ class Job:
         self.agent_mode = ""            # وضع الوكيل (agent/modes.py): ask | plan | agent | debug، أو فارغ = بلا وضع
         self.checkpoint = None          # مسجّل نقطة الاسترجاع لهذا الدور (agent/checkpoints.py) أو None إن عُطّلت
         self.turn_context = None        # سياق هذا الدور وحده (agent/turn_context.py): نص ملحق + وسوم، أو None
+        self.mcp = None                 # لقطة أدوات MCP لهذا الدور (agent/mcp_tools.py)، أو None
         self.env = "wsl"                # بيئة run_command
         self.approvals: dict = {}       # approval_id ⇒ {"event", "decision"} (Ask: انتظار المالك)
         self.cli_cwd: Optional[str] = None      # مجلد عمل عملية claude
@@ -477,6 +478,7 @@ class Chat:
         self.checkpoints = checkpoints.Store(self.data_dir / "checkpoints", lambda: self.settings()["checkpoint_keep"])
         self.mentions = mentions.Resolver(self)         # ‎@file‎ / ‎@folder‎ / ‎@git‎ / ‎@archive‎ / ‎@spec‎ / ‎@map‎ ⇒ سياق الدور
         self.compactor = compaction.Compactor(self, MODEL_ALIASES)     # عدّاد السياق والضغط غير المتلف (agent/compaction.py)
+        self.mcp = mcp_tools.Bridge(self.data_dir)      # خوادم MCP المفعّلة ⇒ أدوات لكل المزوّدين (agent/mcp_tools.py)
         self.claude_finder = claude_finder
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -1500,6 +1502,7 @@ class Chat:
             job.error = job.error or f"{type(e).__name__}: {e}"
         finally:
             try:
+                mcp_tools.release(job)
                 self._finish(job)
             finally:
                 job.done = True
@@ -1594,7 +1597,8 @@ class Chat:
         argv += modes.cli_flags(perm)
         if perm != "off" and files_dir and Path(files_dir).is_dir():
             argv += ["--add-dir", files_dir]
-        return argv
+        mcp = self.mcp.turn(job)                # خوادم MCP المفعّلة بملف إعداد مؤقت؛ نداءاتها تمر على cli_gate
+        return mcp.cli_argv(argv, self.ctx_dir, job.conv) if mcp else argv
 
     # ── CLI ──────────────────────────────────────────────────────────────────────────────────────────
     def _run_cli(self, job: Job, conv, ctx: dict, rows: list, user_content: list, tools: bool, st: dict) -> None:
@@ -1848,6 +1852,7 @@ class Chat:
         max_rounds = int(st.get("api_tools_max_rounds") or 15)
         if job.tools:
             tools, note = executor.project_tools(job, st)
+            defs, note = mcp_tools.extend(defs, note, self.mcp.turn(job), cached=True)
             kw["tools"] = defs
             system.append({"type": "text", "text": note})
 
@@ -1870,7 +1875,7 @@ class Chat:
         system, tools, defs = ctx["text"], None, []
         if job.tools:
             tools, note = executor.project_tools(job, st)
-            defs = ptools.tool_defs(job.perm)
+            defs, note = mcp_tools.extend(ptools.tool_defs(job.perm), note, self.mcp.turn(job))
             system += "\n\n" + note
         system += modes.note_suffix(job.agent_mode)
 

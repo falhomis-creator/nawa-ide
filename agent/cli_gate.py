@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import checkpoints, modes, turn_context
+from . import checkpoints, mcp_tools, modes, turn_context
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 from .modes import EDIT_TOOLS, EXEC_ALLOWED
 
@@ -17,6 +17,8 @@ def cli_target(name: Optional[str], inp, root_local: Optional[str] = None) -> st
     inp = inp if isinstance(inp, dict) else {}
     if name == "Bash":
         return str(inp.get("command") or "")[:200]
+    if mcp_tools.is_mcp(name):
+        return mcp_tools.target_of(inp)
     p = inp.get("file_path") or inp.get("notebook_path") or inp.get("path")
     if name in ("Grep", "Glob"):
         pat = str(inp.get("pattern") or "")
@@ -36,6 +38,8 @@ def build_plan(job, name: str, inp: dict) -> tuple:
     والأوامر التخريبية (رفض) و git push أو ذكر ملف حساس (موافقة يدوية حتى في auto)."""
     tools = job.cli_tools
     inp = inp if isinstance(inp, dict) else {}
+    if mcp_tools.is_mcp(name):                  # خوادم Nawa الممرَّرة بـ ‎--mcp-config‎: التصنيف والنطاق في الجسر (FR-306)
+        return mcp_tools.cli_plan(job, name, inp)
     if name in EDIT_TOOLS:
         path = inp.get("file_path") or inp.get("notebook_path")
         try:
@@ -98,7 +102,7 @@ def permission(job, req: dict, timeout: float) -> dict:
     unsaved = checkpoints.cli_warning(job, name, plan)           # ملف فوق حد اللقطة: موافقة صريحة مع التنبيه
     if unsaved:
         plan["escalate"] = unsaved
-    if job.perm == "ask" or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
+    if (job.perm == "ask" and not plan.get("auto_ok")) or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
         if s:
             job.emit({"type": "tool_start", **s, "pending": True})
         decision = await_approval(job, tid, plan, timeout)

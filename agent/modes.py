@@ -78,6 +78,12 @@ def tool_allowed(agent_mode: str, name) -> bool:
     return not agent_mode or name in PROFILES[agent_mode]["tools"]
 
 
+def mcp_scope(perm: str) -> str:
+    """أدوات MCP التي يراها الدور بصلاحيته الفعلية (FR-305): ‎none‎ · ‎read‎ (المصنّفة قراءةً وحدها) · ‎all‎.
+    وضعا Ask و Plan سقفهما ‎read‎ فلا يريان أداة مغيِّرة؛ Agent و Debug (‎ask‎ / ‎auto‎) يريان الكل."""
+    return {"read": "read", "ask": "all", "auto": "all"}.get(perm, "none")
+
+
 def edit_needs_approval(agent_mode: str, name) -> bool:
     """‎debug‎: تعديل الملفات بموافقة المالك دائماً، حتى في ‎auto‎."""
     return bool(agent_mode) and PROFILES[agent_mode]["edits"] == "approval" and name in FILE_EDITS

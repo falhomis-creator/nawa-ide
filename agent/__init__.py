@@ -11,6 +11,7 @@
     speckit.py          Spec-Kit قراءة فقط: اكتشاف ‎specs/‎ ومحلّل ‎tasks.md‎ (عربي وإنجليزي) وقراءة الوثائق
     speckit_run.py      جسر تنفيذ Spec-Kit: تركيب السياق، تشغيل مهمة، سطر النتيجة، تعليم البنود، التحقق
     mentions.py         الإشارات ‎@file‎ / ‎@folder‎ / ‎@git‎ / ‎@archive‎ / ‎@spec‎ / ‎@map‎: تحليل وحل بميزانية ثم إلحاق بسياق الدور
+    mcp_tools.py        جسر أدوات MCP (‎mcp_client/‎): التسمية ‎mcp__server__tool‎، النطاق حسب الصلاحية، الموافقة، وإعداد Claude CLI
     compaction.py       عدّاد السياق والضغط غير المتلف: جدول ‎conversation_compactions‎، تلخيص يدوي وتلقائي، تراجع
     repomap.py          خريطة المستودع الخفيفة: فهرس ملفات ورموز (ast وتعابير نمطية) بكاش ‎mtime‎ وإخراج بميزانية
     routes.py           مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎

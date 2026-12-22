@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import checkpoints, modes, turn_context
+from . import checkpoints, mcp_tools, modes, turn_context
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 
 TOOLS_NOTE = ("لديك أدوات قراءة فقط لمشروع المالك المحلي (الجذر: {root}): read_file و list_dir و grep_search و git_readonly. "
@@ -55,6 +55,13 @@ def exec_tool_calls(job, tools, calls: list, max_rounds: int, timeout: float) ->
         elif b.get("input_error") is not None:          # وسائط ليست JSON: لا تُنفَّذ بوسائط ناقصة
             out, err = f"وسائط الأداة ليست JSON صالحاً فلم تُنفَّذ؛ أعد الاستدعاء بوسائط صحيحة. ما وصل: {b['input_error']}", True
             job.tool_calls.append({"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"})
+        elif mcp_tools.is_mcp(name):                    # أداة خادم MCP: نطاقها وموافقتها في الجسر، والسقف والإيقاف والأحداث هنا كغيرها
+            mcp = getattr(job, "mcp", None)
+            if mcp is None:
+                out, err, summary = f"أداة MCP غير متاحة في هذا الدور: {name}", True, {"name": name, "target": "", "ok": False, "info": "غير متاحة"}
+            else:
+                out, err, summary = mcp.run(job, b, timeout)
+            job.tool_calls.append(summary)
         elif not modes.tool_allowed(job.agent_mode, name):       # دفاع ثانٍ: خارج ملف الوضع حتى لو طلبها النموذج
             out, err = f"الأداة {name} غير متاحة في وضع {job.agent_mode}؛ لا تُنفَّذ. أكمل بأدوات هذا الوضع.", True
             job.tool_calls.append({"name": name, "target": tool_target(name, inp), "ok": False, "info": f"خارج وضع {job.agent_mode}"})

@@ -182,15 +182,15 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_mcp`
 - `.venv/bin/python -W ignore -m unittest tests.test_agent tests.test_chat tests.test_providers tests.test_e2e`
 
-- [ ] T060 `mcp_client/protocol.py`: JSON-RPC، `initialize`، `tools/list`، `tools/call`، المهلات
-- [ ] T061 نقل stdio (عملية بلا صدفة، بيئة دنيا، إنهاء نظيف)
-- [ ] T062 نقل Streamable HTTP مع SSE والتوافق مع النقل القديم
-- [ ] T063 المخزن (`data/mcp-servers.json` + الأسرار) والسجل (جلسات، كاش الأدوات)
-- [ ] T064 `agent/mcp_tools.py`: التسمية `mcp__server__tool`، التعريفات حسب الوضع والصلاحية، التصنيف
-- [ ] T065 التنفيذ من `agent/executor.py` عبر بوابة الموافقة، وأحداث الأدوات
-- [ ] T066 ربط المزوّدين: Anthropic والمحوّلات، و `--mcp-config` وحارس CLI
-- [ ] T067 خادما MCP الوهميان (stdio و HTTP) والاختبارات
-- [ ] T068 اختبار الأسرار والحدود واتجاه الاعتماد
+- [x] T060 `mcp_client/protocol.py`: JSON-RPC، `initialize`، `tools/list`، `tools/call`، المهلات
+- [x] T061 نقل stdio (عملية بلا صدفة، بيئة دنيا، إنهاء نظيف)
+- [x] T062 نقل Streamable HTTP مع SSE والتوافق مع النقل القديم
+- [x] T063 المخزن (`data/mcp-servers.json` + الأسرار) والسجل (جلسات، كاش الأدوات)
+- [x] T064 `agent/mcp_tools.py`: التسمية `mcp__server__tool`، التعريفات حسب الوضع والصلاحية، التصنيف
+- [x] T065 التنفيذ من `agent/executor.py` عبر بوابة الموافقة، وأحداث الأدوات
+- [x] T066 ربط المزوّدين: Anthropic والمحوّلات، و `--mcp-config` وحارس CLI
+- [x] T067 خادما MCP الوهميان (stdio و HTTP) والاختبارات
+- [x] T068 اختبار الأسرار والحدود واتجاه الاعتماد
 
 ## المهمة 8 — استيراد Claude Desktop وواجهة Connectors
 
