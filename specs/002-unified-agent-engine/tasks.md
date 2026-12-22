@@ -40,14 +40,14 @@
 - `test "$(wc -l < chat_module.py)" -le 2600 && ! test -e providers/agent.py`
 - `bash tests/run_tests.sh`
 
-- [ ] T001 إنشاء `agent/__init__.py` و `agent/approvals.py`: نقل `_await_approval` ومنطق `approve_tool` وثوابت `APPROVAL_*`، والمهلة وسيط يُمرَّر وقت الاستدعاء
-- [ ] T002 إنشاء `agent/executor.py`: نقل `_project_tools` و `_exec_tool_calls` و `_run_write_tool` ونصوص `TOOLS_NOTE*` و `TOOL_LIMIT_NOTE`
-- [ ] T003 إنشاء `agent/loop.py` بنقل `providers/agent.py::run_turn` كما هو، ثم حذف `providers/agent.py` وتحديث مستورده
-- [ ] T004 إنشاء `agent/anthropic_loop.py`: نقل `_run_api` و `_api_round`، والعميل يصل وسيطاً من `Chat._client_for` (تبقى `Chat._client` نقطة حقن الاختبارات)
-- [ ] T005 إنشاء `agent/cli_gate.py`: نقل `_cli_plan` و `_cli_permission`، مع بقاء `Chat._cli_permission` غلافاً بالتوقيع نفسه
-- [ ] T006 أغلفة رفيعة في `chat_module.py` وإعادة تصدير الأسماء التي تستعملها الاختبارات (`APPROVAL_TIMEOUT_S` و `APPROVAL_REJECTED` و `READ_TOOLS` و `EXEC_TOOLS`)
-- [ ] T007 إنشاء `tests/test_agent.py`: فحص اتجاه الاستيرادات، واختبار مباشر للمنفّذ والموافقة بـ `Job` وهمي ومسجِّل أوامر
-- [ ] T008 بوابة التحقق كاملة وقياس الحجم، وتسجيل الأعداد في تقرير المهمة
+- [x] T001 إنشاء `agent/__init__.py` و `agent/approvals.py`: نقل `_await_approval` ومنطق `approve_tool` وثوابت `APPROVAL_*`، والمهلة وسيط يُمرَّر وقت الاستدعاء
+- [x] T002 إنشاء `agent/executor.py`: نقل `_project_tools` و `_exec_tool_calls` و `_run_write_tool` ونصوص `TOOLS_NOTE*` و `TOOL_LIMIT_NOTE`
+- [x] T003 إنشاء `agent/loop.py` بنقل `providers/agent.py::run_turn` كما هو، ثم حذف `providers/agent.py` وتحديث مستورده
+- [x] T004 إنشاء `agent/anthropic_loop.py`: نقل `_run_api` و `_api_round`، والعميل يصل وسيطاً من `Chat._client_for` (تبقى `Chat._client` نقطة حقن الاختبارات)
+- [x] T005 إنشاء `agent/cli_gate.py`: نقل `_cli_plan` و `_cli_permission`، مع بقاء `Chat._cli_permission` غلافاً بالتوقيع نفسه
+- [x] T006 أغلفة رفيعة في `chat_module.py` وإعادة تصدير الأسماء التي تستعملها الاختبارات (`APPROVAL_TIMEOUT_S` و `APPROVAL_REJECTED` و `READ_TOOLS` و `EXEC_TOOLS`)
+- [x] T007 إنشاء `tests/test_agent.py`: فحص اتجاه الاستيرادات، واختبار مباشر للمنفّذ والموافقة بـ `Job` وهمي ومسجِّل أوامر
+- [x] T008 بوابة التحقق كاملة وقياس الحجم، وتسجيل الأعداد في تقرير المهمة
 
 ## المهمة 2 — أوضاع الوكيل (`ask` / `plan` / `agent` / `debug`)
 

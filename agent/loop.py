@@ -1,13 +1,13 @@
 """حلقة الأدوات للمحوّلات (OpenAI-compat و Gemini): جولة مبثوثة ⇒ تنفيذ الأدوات ⇒ جولة… حتى الرد النهائي.
 
-لا تنفّذ أداة بنفسها: ‎exec_calls‎ تأتي من ‎chat_module.Chat._exec_tool_calls‎، وهي نفسها التي تستعملها حلقة Anthropic، فكل المزوّدين
+لا تنفّذ أداة بنفسها: ‎exec_calls‎ تأتي من ‎agent/executor.py‎، وهي نفسها التي تستعملها حلقة Anthropic، فكل المزوّدين
 يمرون على ProjectTools وفحوص الجذر والملفات الحساسة وتصنيف الأوامر وبطاقة الموافقة ذاتها."""
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import Callable
 
-from .base import Adapter, Cancelled, ProviderError, TurnRequest
+from providers.base import Adapter, Cancelled, ProviderError, TurnRequest
 
 TOKENS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 

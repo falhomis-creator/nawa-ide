@@ -2,7 +2,7 @@
 """المحادثة داخل Claude Hub — بديل Claude Desktop للنقاش اليومي، فوق قاعدة «أرشيف كلود» نفسها (archive.db).
 
 المزوّدون (الحسابات والمحوّلات في حزمة providers/؛ والمرجع ‎account = provider:id‎):
-  • openai و gemini: أي واجهة متوافقة مع OpenAI، و Gemini مباشرة — عبر providers/agent.py بأدوات هذا الملف وموافقاته نفسها.
+  • openai و gemini: أي واجهة متوافقة مع OpenAI، و Gemini مباشرة — عبر agent/loop.py بالأدوات والموافقات نفسها (حزمة agent/).
   • cli (الافتراضي): ‎claude -p --input-format/--output-format stream-json --include-partial-messages‎ على الاشتراك الحالي
     (ANTHROPIC_API_KEY يُحذف من بيئته)، ومجلد عمله (cwd) هو مجلد المشروع المختار مترجماً إلى مسار WSL (أو ‎data/chat-cwd‎
     المحايد إن لم يوجد)، و --strict-mcp-config. مستوى الصلاحية من مساحة عمل المحادثة نفسها (workspace_json، مشتركة مع API):
@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 import json
 import os
 import re
@@ -38,7 +37,11 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from providers import agent
+from agent import anthropic_loop, approvals, cli_gate, executor, loop
+from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
+from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
+from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
+from agent.cli_gate import EXEC_ALLOWED, cli_target as _cli_target
 from providers.base import (CLI_DEFAULT, LEGACY_API, MODEL_RE as ANY_MODEL_RE, PROVIDERS, SWITCHABLE, Account, ProviderError,
                             TurnRequest, canonical_only)
 from providers.registry import Registry
@@ -52,17 +55,12 @@ except ImportError:          # الصنف Chat يعمل بلا fastapi (للاخ
 
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2"}
 MODEL_LABELS = [("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku 5.5"), ("fable", "Fable 5.2")]
-# رفض سلامة ⇒ يكمل نموذج بديل داخل الطلب نفسه (API وحده)
-FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"}
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$")
 READ_TOOLS = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 # CLI تنفيذي (ask / auto): أدوات Claude Code الكاملة؛ كل ما يحتاج إذناً يصل إلى Claude Hub عبر ‎--permission-prompt-tool stdio‎
 # (طلبات control_request من نوع can_use_tool على stdout، والرد control_response على stdin) فيقرر هو: بطاقة موافقة أو تلقائي.
 EXEC_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write", "NotebookEdit", "Bash", "WebSearch", "WebFetch")
-EXEC_ALLOWED = ("WebSearch", "WebFetch")          # بلا سؤال؛ القراءة داخل المجلد لا تسأل أصلاً في الوضع الافتراضي
-EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 # طبقة ثانية فوق فحص Claude Hub (classify_command): قواعد رفض نصية لـ Claude Code نفسه. تُلتف بسهولة (bash -c، سكربت…)،
 # فالحماية الأساسية هي أن كل أمر غير قرائي يمر على Claude Hub قبل تنفيذه.
 CLI_DENY_RULES = ("Bash(rm -rf /:*)", "Bash(rm -rf /*:*)", "Bash(rm -rf ~:*)", "Bash(rm -rf ~/:*)", "Bash(rm -rf .:*)",
@@ -102,24 +100,10 @@ DEFAULT_SETTINGS = {
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
 }
-APPROVAL_TIMEOUT_S = 1800             # انتظار موافقة المالك (Ask) ثم يُعدّ رفضاً
 RETRYABLE = ("stopped", "error", "interrupted")
 CONTINUABLE = ("stopped", "interrupted")
 CONTINUE_PROMPT = ("[تعليمة من Claude Hub، لا من المالك] انقطع ردك السابق قبل أن يكتمل. أكمله من النقطة التي توقف عندها بالضبط: "
                    "ابدأ بالكلمة التالية مباشرة، بلا تمهيد ولا اعتذار، ولا تكرر شيئاً مما كتبته. آخر ما كتبته كان:\n«…{tail}»")
-TOOLS_NOTE = ("لديك أدوات قراءة فقط لمشروع المالك المحلي (الجذر: {root}): read_file و list_dir و grep_search و git_readonly. "
-              "المسارات نسبية إلى الجذر. استعملها حين يتطلب السؤال الاطلاع على الكود أو حالة git، بأقل عدد من الاستدعاءات "
-              "(ابحث قبل أن تقرأ، واقرأ النطاق اللازم فقط). لا يمكنك تعديل أي ملف، وبعض الملفات محجوبة (أسرار ونسخ قواعد).")
-TOOLS_NOTE_WRITE = ("لديك أدوات لمشروع المالك المحلي (الجذر: {root}): للقراءة read_file و list_dir و grep_search و git_readonly، "
-                    "وللتعديل write_file و edit_file، و run_command لتشغيل أوامر في {env} داخل الجذر. المسارات نسبية إلى الجذر. "
-                    "{mode} اقرأ قبل أن تعدّل، وفضّل edit_file للتعديلات الجزئية، ولا تلمس ما لم يُطلب. "
-                    "الملفات الحساسة و ‎.git/‎ محجوبة، والأوامر التخريبية مرفوضة، و git push لا يتم إلا بموافقة المالك. "
-                    "إن رفض المالك إجراءً فلا تكرره بالصيغة نفسها: عدّل خطتك أو اسأله.")
-TOOLS_MODE = {"ask": "كل تعديل أو أمر يُعرض على المالك أولاً وينتظر موافقته.",
-              "auto": "التعديلات والأوامر تُنفَّذ تلقائياً دون مراجعة مسبقة، فكن حذراً ومحدداً."}
-APPROVAL_REJECTED = "رفض المالك هذا الإجراء فلم يُنفَّذ. لا تكرره بالصيغة نفسها؛ عدّل خطتك أو اسأل المالك عمّا يريد."
-APPROVAL_TIMEOUT_MSG = "لم يردّ المالك على طلب الموافقة خلال {m} دقيقة فعُدّ مرفوضاً ولم يُنفَّذ. أكمل بدونه أو اسأل المالك."
-TOOL_LIMIT_NOTE = "بلغتَ سقف جولات الأدوات ({n}) لهذه الرسالة؛ لا مزيد من الأدوات. أجب الآن بما جمعته، واذكر ما لم تتحقق منه."
 # أسعار تقريبية بالدولار لكل مليون توكن؛ تُعدَّل من الإعدادات. كتابة الكاش بسعر الـ 5 دقائق (تقريب مقبول).
 PRICE_KEYS = ("input", "output", "cache_write", "cache_read")
 DEFAULT_PRICES = {
@@ -146,43 +130,6 @@ def message_cost(usage: Optional[dict], model: Optional[str], prices: dict) -> O
 def _add(acc: dict, tk: dict) -> None:
     for k, v in tk.items():
         acc[k] = acc.get(k, 0) + v
-
-
-def _add_usage(acc: dict, usage: Optional[dict]) -> None:
-    """يجمع حقول التوكنز من جولات دور واحد (API)."""
-    for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
-        v = (usage or {}).get(k)
-        if isinstance(v, int):
-            acc[k] = acc.get(k, 0) + v
-
-
-def _tool_target(name: Optional[str], inp) -> str:
-    inp = inp if isinstance(inp, dict) else {}
-    if name == "git_readonly":
-        a = inp.get("args")
-        return " ".join(map(str, a)) if isinstance(a, list) else str(a or "")
-    if name == "run_command":
-        return str(inp.get("command") or "")[:200]
-    return str(inp.get("path") if name in ("read_file", "list_dir", "write_file", "edit_file") else inp.get("pattern") or "")[:200]
-
-
-def _cli_target(name: Optional[str], inp, root_local: Optional[str] = None) -> str:
-    """الهدف المعروض لأداة Claude Code (المسار نسبياً إلى الجذر إن كان داخله)."""
-    inp = inp if isinstance(inp, dict) else {}
-    if name == "Bash":
-        return str(inp.get("command") or "")[:200]
-    p = inp.get("file_path") or inp.get("notebook_path") or inp.get("path")
-    if name in ("Grep", "Glob"):
-        pat = str(inp.get("pattern") or "")
-        return (pat + (f"  ({p})" if p else ""))[:200]
-    if name == "WebFetch":
-        return str(inp.get("url") or "")[:200]
-    if name == "WebSearch":
-        return str(inp.get("query") or "")[:200]
-    p = str(p or "")
-    if root_local and p.startswith(root_local.rstrip("/") + "/"):
-        p = p[len(root_local.rstrip("/")) + 1:]
-    return p[:200]
 
 
 def _proc_table() -> dict:
@@ -268,53 +215,6 @@ def _split_tool_rounds(raw: list) -> list:
         else:
             out.append({"role": role, "content": [b]})
     return out
-
-
-THINKING_TYPES = ("thinking", "redacted_thinking")
-
-
-def _canon(x) -> bytes:
-    return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def prefix_head(system: list, tools: Optional[list]):
-    """بداية بصمة البادئة: نصوص system ومجموعة الأدوات (مرتبة بالاسم، بلا cache_control) — كما يربطها توقيع التفكير."""
-    h = hashlib.sha256()
-    h.update(_canon({"system": [b.get("text") for b in system or []],
-                     "tools": sorted(({k: v for k, v in t.items() if k != "cache_control"} for t in tools or []),
-                                     key=lambda t: str(t.get("name")))}))
-    return h
-
-
-def prefix_hash(head, messages: list) -> str:
-    """بصمة مختصرة لـ (system, tools, الرسائل السابقة للرد) كما أُرسلت فعلاً."""
-    h = head.copy()
-    for m in messages:
-        h.update(_canon(m))
-    return h.hexdigest()[:24]
-
-
-def strip_thinking(messages: list) -> list:
-    """نسخة من الرسائل بلا كتل thinking/redacted_thinking (تبقى النصوص والأدوات)؛ رسالة assistant فرغت تُحذف."""
-    out = []
-    for m in messages:
-        if m.get("role") != "assistant" or not isinstance(m.get("content"), list):
-            out.append(m)
-            continue
-        c = [b for b in m["content"] if b.get("type") not in THINKING_TYPES]
-        if c:
-            out.append({**m, "content": c})
-    return out
-
-
-_BINDING_ERR = re.compile(r"Invalid\W+signature\W+in\W+(redacted_)?thinking\W+block", re.I)
-
-
-def is_thinking_signature_error(e) -> bool:
-    """400 من Anthropic: توقيع كتلة تفكير لا يطابق بادئة المحادثة (أو تالف)."""
-    if getattr(e, "status_code", None) != 400:
-        return False
-    return bool(_BINDING_ERR.search(f"{getattr(e, 'message', '') or ''} {e}"))
 
 
 def merge_continuation(prev: list, new: list) -> list:
@@ -1866,83 +1766,10 @@ class Chat:
             s["info"] = (first[0] if first else "خطأ")[:300]
         job.emit({"type": "tool_end", **s})
 
-    def _cli_plan(self, job: Job, name: str, inp: dict) -> tuple:
-        """طلب إذن من claude ⇒ (خطة للعرض/الموافقة، سبب الرفض أو None). نفس قواعد أدوات API: الجذر والملفات الحساسة و ‎.git/‎
-        والأوامر التخريبية (رفض) و git push أو ذكر ملف حساس (موافقة يدوية حتى في auto)."""
-        tools = job.cli_tools
-        inp = inp if isinstance(inp, dict) else {}
-        if name in EDIT_TOOLS:
-            path = inp.get("file_path") or inp.get("notebook_path")
-            try:
-                real, rel = tools.resolve_write(path)
-            except ptools.ToolError as e:
-                return None, f"{e} (رفضه Claude Hub)"
-            plan = {"name": name, "target": rel, "escalate": None, "info": "", "diff": None}
-            try:
-                old = tools._read_text(real, rel, ptools.EDIT_MAX_BYTES) if os.path.isfile(real) else None
-                new = None
-                if name == "Write" and isinstance(inp.get("content"), str):
-                    new = inp["content"]
-                elif name == "Edit" and old is not None and isinstance(inp.get("old_string"), str) and inp["old_string"] in old:
-                    new = old.replace(inp["old_string"], str(inp.get("new_string") or ""), -1 if inp.get("replace_all") else 1)
-                if new is not None:
-                    plan["diff"], plus, minus = ptools.make_diff(rel, old, new)
-                    plan["info"] = ("ملف جديد · " if old is None else "") + f"+{plus} −{minus}"
-            except (ptools.ToolError, OSError):
-                pass
-            return plan, None
-        if name == "Bash":
-            cmd = str(inp.get("command") or "")
-            kind, why = ptools.classify_command(cmd)
-            if kind == "deny":
-                return None, f"أمر محظور ({why}) — رفضه Claude Hub في كل المستويات. اختر طريقة أخرى أو اطلب من المالك تنفيذه بنفسه."
-            try:
-                timeout = int(inp.get("timeout") or 0) // 1000 or None
-            except (TypeError, ValueError):
-                timeout = None
-            return {"name": "Bash", "command": cmd, "target": cmd[:200], "env": "wsl", "cwd": job.cli_cwd, "timeout": timeout,
-                    "escalate": why if kind == "escalate" else None, "info": ""}, None
-        target = _cli_target(name, inp)
-        if name in ("Read", "Grep", "Glob"):          # داخل المجلد لا يسأل claude أصلاً ⇒ هذا خارج الجذر
-            if job.perm == "auto":
-                return None, f"القراءة خارج مجلد المشروع ({target}) غير مسموحة في الوضع التلقائي (Claude Hub)."
-            return {"name": name, "target": target, "command": f"{name} {target}", "env": "wsl", "cwd": job.cli_cwd,
-                    "escalate": "قراءة خارج مجلد المشروع", "info": ""}, None
-        if name in EXEC_ALLOWED:
-            return {"name": name, "target": target, "escalate": None, "info": ""}, None
-        return {"name": name, "target": target, "command": f"{name} {json.dumps(inp, ensure_ascii=False)[:500]}", "env": "wsl",
-                "cwd": job.cli_cwd, "escalate": f"أداة غير معتادة ({name})", "info": ""}, None
 
     def _cli_permission(self, job: Job, req: dict) -> dict:
-        """can_use_tool ⇒ {"behavior": "allow", "updatedInput"} أو {"behavior": "deny", "message"}."""
-        name, inp, tid = req.get("tool_name") or "", req.get("input") or {}, req.get("tool_use_id")
-        s = job.cli_calls.get(tid) or {}
-        if job.perm not in ("ask", "auto") or job.cli_tools is None:
-            return {"behavior": "deny", "message": f"الأداة {name} غير متاحة في مستوى الصلاحية الحالي ({job.perm})"}
-        plan, deny = self._cli_plan(job, name, inp)
-        if deny:
-            s.update(ok=False, info=deny[:300])
-            return {"behavior": "deny", "message": deny}
-        s.update({k: v for k, v in (("diff", plan.get("diff")), ("info", plan.get("info"))) if v})
-        if plan.get("command") and name != "Bash":
-            s.setdefault("command", plan["command"])
-        if job.perm == "ask" or plan.get("escalate"):
-            if s:
-                job.emit({"type": "tool_start", **s, "pending": True})
-            decision = self._await_approval(job, tid, plan)
-            s["approval"] = decision
-            if decision == "rejected":
-                s.update(ok=False, info="رفضه المالك")
-                return {"behavior": "deny", "message": APPROVAL_REJECTED}
-            if decision == "timeout":
-                s.update(ok=False, info="انتهت مهلة الموافقة")
-                return {"behavior": "deny", "message": APPROVAL_TIMEOUT_MSG.format(m=APPROVAL_TIMEOUT_S // 60)}
-            if decision != "approved":
-                s.update(ok=False, info="أُلغي بالإيقاف")
-                return {"behavior": "deny", "message": "أُوقف التوليد قبل الموافقة؛ لم يُنفَّذ الإجراء", "interrupt": True}
-        else:
-            s["approval"] = "auto"
-        return {"behavior": "allow", "updatedInput": inp}
+        """can_use_tool ⇒ allow أو deny (الفحص والموافقة في agent/cli_gate.py)."""
+        return cli_gate.permission(job, req, APPROVAL_TIMEOUT_S)
 
     def _cli_control(self, job: Job, proc, d: dict) -> None:
         """طلب تحكم من claude: الإذن يُجاب، وغيره يُرفض صراحة (لا انتظار صامت)."""
@@ -1983,8 +1810,7 @@ class Chat:
         return anthropic, anthropic.Anthropic(api_key=key, max_retries=2)
 
     def _run_api(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
-        """دور API: طلب مبثوث، وإن انتهى بـ tool_use تُنفَّذ أدوات القراءة محلياً ويُتابَع حتى الرد النهائي.
-        كتل كل جولة تُعاد كما هي (التفكير بتوقيعه)، والاستهلاك يُجمع من كل الجولات."""
+        """دور API: يجهّز الطلب (system، الأدوات، التاريخ ببصمة بادئته) ثم يسلّمه لحلقة agent/anthropic_loop.py."""
         anthropic, client = self._client_for(job)
         model = MODEL_ALIASES.get(job.model, job.model)
         defs = ptools.tool_defs_cached(job.perm) if job.tools else []
@@ -1992,92 +1818,21 @@ class Chat:
         kw = dict(model=model, max_tokens=API_MAX_TOKENS, system=system,
                   thinking={"type": "adaptive", "display": "summarized"}, output_config={"effort": job.effort},
                   cache_control={"type": "ephemeral"})
-        tools = None
+        exec_calls = None
+        max_rounds = int(st.get("api_tools_max_rounds") or 15)
         if job.tools:
-            tools, note = self._project_tools(job, st)
+            tools, note = executor.project_tools(job, st)
             kw["tools"] = defs
             system.append({"type": "text", "text": note})
+
+            def exec_calls(calls: list) -> tuple:
+                return executor.exec_tool_calls(job, tools, calls, max_rounds, APPROVAL_TIMEOUT_S)
         head = prefix_head(system, kw.get("tools"))     # system وtools نهائيان قبل بناء التاريخ
         messages = self.api_messages(rows, int(st["history_budget"]), tool_names=[d["name"] for d in defs], head=head) + \
             [{"role": "user", "content": user_content}] + job.api_tail
-        n_prefix = len(messages)            # ما سبق هذا الرد (التاريخ + رسالة المستخدم): بصمته تُحفظ مع الرد
-        job.prefix_hash = prefix_hash(head, messages)
-        max_rounds = int(st.get("api_tools_max_rounds") or 15)
         prices = self.prices()
-        raw_all: list = []
-        total: dict = {}
-        cost = 0.0
-        part: Optional[dict] = None         # استهلاك الجولة الجارية من أحداث البث (يُحسب حتى لو أُوقفت)
-        try:
-            while True:
-                part = {}
-                try:
-                    final = self._api_round(anthropic, client, job, model, dict(kw, messages=messages), part)
-                except Exception as e:      # noqa: BLE001 — شبكة أمان لخطأ توقيع التفكير فقط؛ غيره يمر كما هو
-                    if job.binding_retry or job.cancel or not is_thinking_signature_error(e):
-                        raise
-                    # 400 «Invalid signature in thinking block»: تُجرَّد كل كتل التفكير مما سبق رسالة المستخدم
-                    # (حذف كل التفكير السابق صالح للتوقيع؛ تفكير جولات هذا الدور يبقى) ويُعاد الطلب مرة واحدة
-                    job.binding_retry = True
-                    prev = strip_thinking(messages[:n_prefix])
-                    messages = prev + messages[n_prefix:]
-                    n_prefix = len(prev)
-                    job.prefix_hash = prefix_hash(head, prev)
-                    continue
-                usage = final.usage.model_dump(mode="json", exclude_none=True) if final is not None and final.usage else part
-                part = None
-                _add_usage(total, usage)
-                cost += message_cost(usage, (final.model if final is not None else None) or job.real_model or model, prices) or 0.0
-                if final is None:           # أُوقف أو انقطع في منتصف الجولة
-                    break
-                raw = [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in final.content]
-                raw_all.extend(raw)
-                job.stop_reason, job.real_model = final.stop_reason, final.model
-                if final.stop_reason == "refusal":
-                    det = getattr(final, "stop_details", None)
-                    job.error = "رفض النموذج الإكمال" + (f" ({getattr(det, 'category', None)})" if det else "")
-                if final.stop_reason != "tool_use" or tools is None or job.cancel:
-                    if not job.cancel:
-                        job.raw_final = raw_all
-                    break
-                if job.tool_limit:          # طلب السقف الأخير طلب أدوات رغم tool_choice=none: لا حلقة لا نهائية
-                    job.error = f"بلغ سقف {max_rounds} جولة أدوات ولم يصل رد نهائي"
-                    break
-                calls = [b for b in raw if b.get("type") == "tool_use"]
-                results, limit = self._exec_tool_calls(job, tools, calls, max_rounds)
-                if job.cancel:
-                    break
-                raw_all.extend(results)
-                messages = messages + [{"role": "assistant", "content": raw}, {"role": "user", "content": results}]
-                if limit:
-                    job.tool_limit = True
-                    kw["tool_choice"] = {"type": "none"}
-                    job.emit({"type": "status", "text": f"⚠️ بلغ سقف {max_rounds} جولة أدوات؛ طلب أخير بلا أدوات"})
-                else:
-                    job.rounds += 1
-                    job.emit({"type": "status", "text": f"جولة أدوات {job.rounds}/{max_rounds}"})
-        except anthropic.AuthenticationError:
-            job.error = "مفتاح API غير صالح"
-        except anthropic.RateLimitError as e:
-            job.error = f"تجاوز حد الاستخدام: {e.message}"
-            job.error_kind = "rate_limit"
-        except anthropic.APIStatusError as e:
-            job.error = f"خطأ API ({e.status_code}): {e.message}"
-            job.error_kind = "overloaded" if e.status_code >= 500 else None
-        except anthropic.APIConnectionError:
-            if not job.cancel:
-                job.error = "تعذّر الاتصال بـ API"
-        except Exception as e:      # noqa: BLE001 — إغلاق البث عند «إيقاف» يرمي من داخل التكرار
-            if not job.cancel:
-                raise
-        finally:
-            if part:
-                _add_usage(total, part)
-                cost += message_cost(part, job.real_model or model, prices) or 0.0
-            if total:
-                total["rounds"] = job.rounds + (1 if job.tool_limit else 0) + 1
-            job.usage = total
-            job.cost = round(cost, 6) if total else None
+        anthropic_loop.run_turn(job, anthropic, client, model, kw, messages, head, exec_calls, max_rounds,
+                                lambda usage, name: message_cost(usage, name, prices))
 
     # ── OpenAI-compat و Gemini ───────────────────────────────────────────────────────────────────────
     def _run_adapter(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
@@ -2085,7 +1840,7 @@ class Chat:
         acc = self.registry.get(job.account)
         system, tools, defs = ctx["text"], None, []
         if job.tools:
-            tools, note = self._project_tools(job, st)
+            tools, note = executor.project_tools(job, st)
             defs = ptools.tool_defs(job.perm)
             system += "\n\n" + note
 
@@ -2100,166 +1855,20 @@ class Chat:
         def price(usage: dict, model: Optional[str]) -> Optional[float]:       # السعر باسم الموديل المختار، وإلا بالاسم الذي أعاده المزوّد
             c = message_cost(usage, job.model, prices)
             return c if c is not None else message_cost(usage, model, prices)
-        agent.run_turn(job, self.registry.adapter(acc),
-                       TurnRequest(model=job.model, system=system, messages=messages, tools=defs, effort=job.effort),
-                       lambda calls: self._exec_tool_calls(job, tools, calls, max_rounds), max_rounds, price)
+        loop.run_turn(job, self.registry.adapter(acc),
+                      TurnRequest(model=job.model, system=system, messages=messages, tools=defs, effort=job.effort),
+                      lambda calls: executor.exec_tool_calls(job, tools, calls, max_rounds, APPROVAL_TIMEOUT_S), max_rounds, price)
 
-    # ── تنفيذ الأدوات: المسار الوحيد لكل مزوّدي HTTP ──────────────────────────────────────────────────────
-    @staticmethod
-    def _project_tools(job: Job, st: dict) -> tuple:
-        """⇒ (ProjectTools للجذر المختار، تعليمة النظام التي تصف الأدوات والصلاحية)."""
-        root = job.tools_root or st["api_tools_root"]
-        tools = ptools.ProjectTools(root, cancel=lambda: job.cancel, env=job.env, cmd_timeout=st["api_cmd_timeout"])
-        if job.perm in ("ask", "auto"):
-            return tools, TOOLS_NOTE_WRITE.format(root=root, env=ptools.ENV_LABELS[job.env], mode=TOOLS_MODE[job.perm])
-        return tools, TOOLS_NOTE.format(root=root)
-
-    def _exec_tool_calls(self, job: Job, tools, calls: list, max_rounds: int) -> tuple:
-        """ينفّذ استدعاءات جولة واحدة بالترتيب (الكتابة والأوامر عبر _run_write_tool وموافقتها) ⇒ (نتائجها، بلغ السقف؟)."""
-        results: list = []
-        limit = job.rounds >= max_rounds
-        for b in calls:
-            if job.cancel:
-                break
-            name, inp = b.get("name"), b.get("input") or {}
-            if limit:
-                out, err = TOOL_LIMIT_NOTE.format(n=max_rounds), True
-            elif b.get("input_error") is not None:          # وسائط ليست JSON: لا تُنفَّذ بوسائط ناقصة
-                out, err = f"وسائط الأداة ليست JSON صالحاً فلم تُنفَّذ؛ أعد الاستدعاء بوسائط صحيحة. ما وصل: {b['input_error']}", True
-                job.tool_calls.append({"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"})
-            else:
-                try:
-                    if name in ptools.WRITE_TOOLS:
-                        out, err, summary = self._run_write_tool(job, tools, b)
-                    else:
-                        job.emit({"type": "tool_start", "id": b.get("id"), "name": name, "target": _tool_target(name, inp)})
-                        out, err, summary = tools.run(name, inp)
-                        job.emit({"type": "tool_end", "id": b.get("id"), **summary})
-                except (TypeError, ValueError, AttributeError) as e:        # نوع وسيط غير متوقع من النموذج
-                    out, err = f"وسائط غير صالحة للأداة {name}: {e}", True
-                    summary = {"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"}
-                    job.emit({"type": "tool_end", "id": b.get("id"), **summary})
-                job.tool_calls.append(summary)
-            item = {"type": "tool_result", "tool_use_id": b.get("id"), "content": out, "is_error": err}
-            results.append(item)
-            job.on_tool_result(item)
-        return results, limit
-
-    def _run_write_tool(self, job: Job, tools, b: dict) -> tuple:
-        """write_file / edit_file / run_command: فحص ومعاينة، ثم موافقة المالك (ask، أو تصعيد في auto)، ثم التنفيذ."""
-        name, inp, tid = b.get("name"), b.get("input") or {}, b.get("id")
-        summary = {"name": name, "target": _tool_target(name, inp), "ok": True, "info": ""}
-        job.emit({"type": "tool_start", "id": tid, "name": name, "target": summary["target"]})
-
-        def end(out: str, err: bool, info: str) -> tuple:
-            summary.update(ok=not err, info=str(info)[:300])
-            job.emit({"type": "tool_end", "id": tid, **summary})
-            return out, err, summary
-        if job.perm not in ("ask", "auto"):        # لا تُعرَّف للنموذج في off/read؛ دفاع إضافي
-            return end(f"الأداة {name} غير متاحة في مستوى الصلاحية الحالي ({job.perm})", True, "غير متاحة")
-        try:
-            plan = tools.prepare(name, inp)
-        except ptools.ToolError as e:
-            return end(str(e), True, str(e))
-        except OSError as e:
-            return end(f"خطأ في الملف: {e.strerror or e}", True, e.strerror or str(e))
-        summary.update(ptools.plan_summary(plan))
-        if job.perm == "ask" or plan.get("escalate"):
-            decision = self._await_approval(job, tid, plan)
-            summary["approval"] = decision
-            if decision == "rejected":
-                return end(APPROVAL_REJECTED, True, "رفضه المالك")
-            if decision == "timeout":
-                return end(APPROVAL_TIMEOUT_MSG.format(m=APPROVAL_TIMEOUT_S // 60), True, "انتهت مهلة الموافقة")
-            if decision != "approved":
-                return end("أُوقف التوليد قبل الموافقة؛ لم يُنفَّذ الإجراء", True, "أُلغي بالإيقاف")
-        else:
-            summary["approval"] = "auto"
-        try:
-            out, err, info = tools.apply(plan)
-        except ptools.ToolError as e:
-            return end(str(e), True, str(e))
-        except OSError as e:
-            return end(f"خطأ في الكتابة: {e.strerror or e}", True, e.strerror or str(e))
-        return end(out, err, info)
-
-    def _await_approval(self, job: Job, tool_use_id: Optional[str], plan: dict) -> str:
-        """يوقف الحلقة حتى يقرر المالك ⇒ approved | rejected | timeout | cancelled."""
-        aid = uuid.uuid4().hex[:16]
-        slot = {"event": threading.Event(), "decision": None}
-        job.approvals[aid] = slot
-        deadline = time.time() + APPROVAL_TIMEOUT_S
-        job.emit({"type": "tool_approval_required", "approval_id": aid, "tool_use_id": tool_use_id, "name": plan["name"],
-                  "target": plan.get("target"), "diff": plan.get("diff"), "info": plan.get("info"), "command": plan.get("command"),
-                  "env": plan.get("env") or job.env, "env_label": ptools.ENV_LABELS.get(plan.get("env") or job.env),
-                  "cwd": plan.get("cwd"), "root": job.tools_root, "escalate": plan.get("escalate"), "permission": job.perm,
-                  "timeout_s": plan.get("timeout"), "expires_at": int(deadline * 1000)})
-        job.emit({"type": "status", "text": "⏸ بانتظار موافقتك…"})
-        decision = None
-        try:
-            while not slot["event"].wait(0.2):
-                if job.cancel:
-                    break
-                if time.time() > deadline:
-                    decision = "timeout"
-                    break
-            if decision is None:
-                decision = "cancelled" if job.cancel or slot["decision"] is None else slot["decision"]
-        finally:
-            job.approvals.pop(aid, None)
-        job.emit({"type": "tool_approval_resolved", "approval_id": aid, "tool_use_id": tool_use_id, "decision": decision})
-        if decision in ("approved", "rejected", "timeout"):
-            job.emit({"type": "status", "text": {"approved": "✓ وافقتَ؛ يُنفَّذ…", "rejected": "✕ رفضتَ؛ يُبلَّغ Claude",
-                                                  "timeout": "انتهت مهلة الموافقة"}[decision]})
-        return decision
 
     def approve_tool(self, uid: str, body: dict) -> dict:
         j = self.jobs.get(uid)
         if j is None or j.done:
             raise ArchiveError("لا توليد جارٍ في هذه المحادثة", 404)
-        d = (body or {}).get("decision")
-        if d not in ("approve", "reject"):
-            raise ArchiveError("decision: approve أو reject")
-        slot = j.approvals.get(str((body or {}).get("approval_id") or ""))
-        if slot is None or slot["decision"] is not None:
-            raise ArchiveError("طلب الموافقة لم يعد قائماً (حُسم أو انتهت مهلته)", 409)
-        slot["decision"] = "approved" if d == "approve" else "rejected"
-        slot["event"].set()
-        return {"ok": True, "decision": slot["decision"]}
+        try:
+            return approvals.decide(j, body)
+        except approvals.ApprovalError as e:
+            raise ArchiveError(str(e), e.status)
 
-    def _api_round(self, anthropic, client, job: Job, model: str, kw: dict, part: dict):
-        """جولة واحدة مبثوثة ⇒ الرسالة النهائية، أو None عند الإيقاف. part يُملأ بالاستهلاك من أحداث البث."""
-        if model in FALLBACK_MODELS:
-            mgr = client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **kw)
-        else:
-            mgr = client.messages.stream(**kw)
-        with mgr as s:
-            job.stream = s
-            if job.cancel:                  # أُوقف بين الجولات
-                return None
-            for ev in s:
-                if job.cancel:
-                    break
-                et = getattr(ev, "type", "")
-                if et == "message_start":
-                    job.on_message_start(getattr(ev.message, "model", None))
-                    u = getattr(ev.message, "usage", None)
-                    if u is not None:
-                        part.update({k: v for k, v in u.model_dump(mode="json", exclude_none=True).items() if isinstance(v, int)})
-                elif et == "content_block_start":
-                    job.on_block_start(ev.index, ev.content_block.model_dump(mode="json", by_alias=True, exclude_none=True))
-                elif et == "content_block_delta":
-                    job.on_delta(ev.index, ev.delta.model_dump(mode="json", exclude_none=True))
-                elif et == "content_block_stop":
-                    job.on_block_stop(ev.index)
-                elif et == "message_delta":
-                    u = getattr(ev, "usage", None)
-                    out = getattr(u, "output_tokens", None) if u is not None else None
-                    if isinstance(out, int):
-                        part["output_tokens"] = out
-            if job.cancel:
-                return None
-            return s.get_final_message()
 
     # ── الحفظ النهائي ────────────────────────────────────────────────────────────────────────────────
     def _finish(self, job: Job) -> None:
