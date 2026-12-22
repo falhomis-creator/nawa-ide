@@ -7,6 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
+from . import modes
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 
 TOOLS_NOTE = ("لديك أدوات قراءة فقط لمشروع المالك المحلي (الجذر: {root}): read_file و list_dir و grep_search و git_readonly. "
@@ -54,6 +55,9 @@ def exec_tool_calls(job, tools, calls: list, max_rounds: int, timeout: float) ->
         elif b.get("input_error") is not None:          # وسائط ليست JSON: لا تُنفَّذ بوسائط ناقصة
             out, err = f"وسائط الأداة ليست JSON صالحاً فلم تُنفَّذ؛ أعد الاستدعاء بوسائط صحيحة. ما وصل: {b['input_error']}", True
             job.tool_calls.append({"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"})
+        elif not modes.tool_allowed(job.agent_mode, name):       # دفاع ثانٍ: خارج ملف الوضع حتى لو طلبها النموذج
+            out, err = f"الأداة {name} غير متاحة في وضع {job.agent_mode}؛ لا تُنفَّذ. أكمل بأدوات هذا الوضع.", True
+            job.tool_calls.append({"name": name, "target": tool_target(name, inp), "ok": False, "info": f"خارج وضع {job.agent_mode}"})
         else:
             try:
                 if name in ptools.WRITE_TOOLS:
@@ -92,7 +96,7 @@ def run_write_tool(job, tools, b: dict, timeout: float) -> tuple:
     except OSError as e:
         return end(f"خطأ في الملف: {e.strerror or e}", True, e.strerror or str(e))
     summary.update(ptools.plan_summary(plan))
-    if job.perm == "ask" or plan.get("escalate"):
+    if job.perm == "ask" or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
         decision = await_approval(job, tid, plan, timeout)
         summary["approval"] = decision
         if decision == "rejected":

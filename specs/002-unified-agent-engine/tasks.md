@@ -66,13 +66,13 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_providers tests.test_archive`
 - `bash tests/run_tests.sh`
 
-- [ ] T010 إنشاء `agent/modes.py`: ملفات الأوضاع الأربعة و `resolve(agent_mode, permission)` وأدوات الوضع وتعليمته و `cli_flags`
-- [ ] T011 قبول `agent_mode` في الإرسال وإعادة المحاولة، وحفظه في `workspace_json` والإعدادات و `meta` الرد وحدث `start`
-- [ ] T012 تطبيق الوضع على مزوّدي HTTP: تعريفات الأدوات المرسلة وتعليمة النظام لحلقة Anthropic وحلقة المحوّلات
-- [ ] T013 دفاع ثانٍ في `agent/executor.py`: أداة خارج ملف الوضع ⇒ نتيجة خطأ، وقاعدة `debug` (تعديل الملفات بموافقة دائماً)
-- [ ] T014 تطبيق الوضع على Claude CLI: أعلام `--tools` من `cli_flags`، وقاعدة `debug` في `agent/cli_gate.py`
-- [ ] T015 مسار `GET /api/agent/config` في `agent/routes.py` وتركيبه في `server.py` (استيراد + `include_router`)
-- [ ] T016 اختبارات المصفوفة والتوافق الخلفي والحفظ والاستئناف وإعادة المحاولة، ثم بوابة التحقق كاملة
+- [x] T010 إنشاء `agent/modes.py`: ملفات الأوضاع الأربعة و `resolve(agent_mode, permission)` وأدوات الوضع وتعليمته و `cli_flags`
+- [x] T011 قبول `agent_mode` في الإرسال وإعادة المحاولة، وحفظه في `workspace_json` والإعدادات و `meta` الرد وحدث `start`
+- [x] T012 تطبيق الوضع على مزوّدي HTTP: تعريفات الأدوات المرسلة وتعليمة النظام لحلقة Anthropic وحلقة المحوّلات
+- [x] T013 دفاع ثانٍ في `agent/executor.py`: أداة خارج ملف الوضع ⇒ نتيجة خطأ، وقاعدة `debug` (تعديل الملفات بموافقة دائماً)
+- [x] T014 تطبيق الوضع على Claude CLI: أعلام `--tools` من `cli_flags`، وقاعدة `debug` في `agent/cli_gate.py`
+- [x] T015 مسار `GET /api/agent/config` في `agent/routes.py` وتركيبه في `server.py` (استيراد + `include_router`)
+- [x] T016 اختبارات المصفوفة والتوافق الخلفي والحفظ والاستئناف وإعادة المحاولة، ثم بوابة التحقق كاملة
 
 ## المهمة 3 — نقاط الاسترجاع (Checkpoints)
 

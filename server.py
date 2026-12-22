@@ -508,13 +508,16 @@ app = FastAPI(title="Nawa IDE", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(LocalGuard)
 import archive_module  # noqa: E402 — تبويب «أرشيف كلود»: كوده كله في archive_module.py
 import chat_module  # noqa: E402 — «المحادثة»: كودها كله في chat_module.py، فوق قاعدة الأرشيف نفسها
+from agent import routes as agent_routes  # noqa: E402 — أوضاع الوكيل ونقاط الاسترجاع و Spec-Kit: حزمة agent/
 from providers import routes as provider_routes  # noqa: E402 — حسابات ونماذج كل المزوّدين: حزمة providers/
 from providers.registry import Registry  # noqa: E402
 _registry = Registry(DATA_DIR)
 _archive_router = archive_module.build_router(DATA_DIR, HUB_DIR)
 app.include_router(_archive_router)
-app.include_router(chat_module.build_router(_archive_router.archive, DATA_DIR, HUB_DIR, GLOBAL_MEMORY,
-                                            claude_finder=lambda: claude_path(), registry=_registry))
+_chat_router = chat_module.build_router(_archive_router.archive, DATA_DIR, HUB_DIR, GLOBAL_MEMORY,
+                                        claude_finder=lambda: claude_path(), registry=_registry)
+app.include_router(_chat_router)
+app.include_router(agent_routes.build_router(_chat_router.chat))
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 
 

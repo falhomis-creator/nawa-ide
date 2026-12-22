@@ -7,10 +7,9 @@ from typing import Optional
 
 import project_tools as ptools
 
+from . import modes
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
-
-EXEC_ALLOWED = ("WebSearch", "WebFetch")          # بلا سؤال؛ القراءة داخل المجلد لا تسأل أصلاً في الوضع الافتراضي
-EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
+from .modes import EDIT_TOOLS, EXEC_ALLOWED
 
 
 def cli_target(name: Optional[str], inp, root_local: Optional[str] = None) -> str:
@@ -93,7 +92,7 @@ def permission(job, req: dict, timeout: float) -> dict:
     s.update({k: v for k, v in (("diff", plan.get("diff")), ("info", plan.get("info"))) if v})
     if plan.get("command") and name != "Bash":
         s.setdefault("command", plan["command"])
-    if job.perm == "ask" or plan.get("escalate"):
+    if job.perm == "ask" or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
         if s:
             job.emit({"type": "tool_start", **s, "pending": True})
         decision = await_approval(job, tid, plan, timeout)

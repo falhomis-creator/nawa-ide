@@ -37,11 +37,12 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, cli_gate, executor, loop
+from agent import anthropic_loop, approvals, cli_gate, executor, loop, modes
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
-from agent.cli_gate import EXEC_ALLOWED, cli_target as _cli_target
+from agent.cli_gate import cli_target as _cli_target
+from agent.modes import EXEC_TOOLS, READ_TOOLS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from providers.base import (CLI_DEFAULT, LEGACY_API, MODEL_RE as ANY_MODEL_RE, PROVIDERS, SWITCHABLE, Account, ProviderError,
                             TurnRequest, canonical_only)
 from providers.registry import Registry
@@ -57,18 +58,6 @@ MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haik
 MODEL_LABELS = [("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku 5.5"), ("fable", "Fable 5.2")]
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$")
-READ_TOOLS = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
-# CLI تنفيذي (ask / auto): أدوات Claude Code الكاملة؛ كل ما يحتاج إذناً يصل إلى Claude Hub عبر ‎--permission-prompt-tool stdio‎
-# (طلبات control_request من نوع can_use_tool على stdout، والرد control_response على stdin) فيقرر هو: بطاقة موافقة أو تلقائي.
-EXEC_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write", "NotebookEdit", "Bash", "WebSearch", "WebFetch")
-# طبقة ثانية فوق فحص Claude Hub (classify_command): قواعد رفض نصية لـ Claude Code نفسه. تُلتف بسهولة (bash -c، سكربت…)،
-# فالحماية الأساسية هي أن كل أمر غير قرائي يمر على Claude Hub قبل تنفيذه.
-CLI_DENY_RULES = ("Bash(rm -rf /:*)", "Bash(rm -rf /*:*)", "Bash(rm -rf ~:*)", "Bash(rm -rf ~/:*)", "Bash(rm -rf .:*)",
-                  "Bash(rm -rf *:*)", "Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)",
-                  "Bash(git push --mirror:*)", "Bash(git reset --hard:*)", "Bash(git clean -f:*)", "Bash(git clean -fd:*)",
-                  "Bash(git clean -fdx:*)", "Bash(git filter-branch:*)", "Bash(mkfs:*)", "Bash(shutdown:*)", "Bash(reboot:*)")
-# hooks الإعدادات تُعطَّل في التنفيذي؛ ولا يُستعمل ‎--setting-sources‎ لأنه يُسقط المهارات والإضافات (CLAUDE.md و skills تبقى).
-CLI_EXEC_SETTINGS = {"disableAllHooks": True, "permissions": {"deny": list(CLI_DENY_RULES)}}
 CLI_START_TIMEOUT_S = 120             # لا سطر واحد من claude خلال هذه المدة ⇒ يُقتل برسالة واضحة بدل التعليق الصامت
 CLI_EXIT_GRACE_S = 30                 # بعد النتيجة وإغلاق stdin
 CLI_TOOL_ICON_NAMES = {"Read": "read_file", "Grep": "grep_search", "Glob": "list_dir", "Edit": "edit_file", "Write": "write_file",
@@ -97,6 +86,7 @@ DEFAULT_SETTINGS = {
     "api_tools_max_rounds": 15,       # أقصى جولات أدوات لكل رسالة؛ بعدها طلب أخير بلا أدوات
     "api_permission": "read",         # مستوى الصلاحية الافتراضي للمحادثات الجديدة: off | read | ask | auto
     "api_env": "wsl",                 # بيئة run_command الافتراضية: wsl | windows
+    "agent_mode": "",                 # وضع الوكيل الافتراضي للمحادثات الجديدة: ask | plan | agent | debug، أو فارغ = بلا وضع
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
 }
@@ -193,7 +183,7 @@ def kill_tree(proc, sig: int, known: Optional[list] = None) -> list:
 
 
 def _ws_ev(ws: Optional[dict]) -> dict:
-    return {"permission": ws["permission"], "env": ws["env"], "root": ws["root"]} if ws else {}
+    return {k: ws[k] for k in ("permission", "env", "root", "agent_mode") if k in ws} if ws else {}
 
 
 def _reply_tool_names(raw: list) -> set:
@@ -375,6 +365,7 @@ class Job:
         self.prev_blocks: Optional[list] = None  # الاستئناف: كتل الرد الجزئي ومعلوماته
         self.prev_meta: Optional[dict] = None
         self.perm = "off"               # مستوى صلاحية أدوات API: off | read | ask | auto
+        self.agent_mode = ""            # وضع الوكيل (agent/modes.py): ask | plan | agent | debug، أو فارغ = بلا وضع
         self.env = "wsl"                # بيئة run_command
         self.approvals: dict = {}       # approval_id ⇒ {"event", "decision"} (Ask: انتظار المالك)
         self.cli_cwd: Optional[str] = None      # مجلد عمل عملية claude
@@ -538,6 +529,8 @@ class Chat:
                 raise ArchiveError("مستوى صلاحية غير معروف")
             if k == "api_env" and v not in ptools.ENVS:
                 raise ArchiveError("بيئة غير معروفة")
+            if k == "agent_mode":
+                v = self._check_mode(v)
             if k == "api_cmd_timeout":
                 try:
                     v = max(1, min(ptools.CMD_TIMEOUT_MAX, int(v)))
@@ -1212,7 +1205,14 @@ class Chat:
             raise ArchiveError("بيئة غير معروفة")
         if root not in self.folders(st):
             raise ArchiveError(f"المجلد ليس في قائمة المجلدات المحفوظة: {root} — أضفه أولاً", 409)
-        return {"permission": perm, "env": env, "root": root}
+        mode = self._check_mode(ws.get("agent_mode"))
+        return {"permission": perm, "env": env, "root": root, **({"agent_mode": mode} if mode else {})}
+
+    @staticmethod
+    def _check_mode(mode) -> str:
+        if mode and mode not in modes.MODES:
+            raise ArchiveError("وضع وكيل غير معروف")
+        return mode or ""
 
     def _conv_workspace(self, con, uid: str) -> dict:
         r = con.execute("SELECT workspace_json FROM conversations WHERE uuid = ?", (uid,)).fetchone()
@@ -1228,7 +1228,9 @@ class Chat:
         if perm is None and "tools" in body:
             perm = "read" if body.get("tools") else "off"
         root = body.get("root") or (saved.get("root") if saved.get("root") in self.folders(st) else None)
-        ws = {"permission": perm or saved.get("permission"), "env": body.get("env") or saved.get("env"), "root": root}
+        ws = {"permission": perm or saved.get("permission"), "env": body.get("env") or saved.get("env"), "root": root,
+              # الوضع: من الطلب، ثم المحفوظ في المحادثة؛ والافتراضي من الإعدادات للمحادثة الجديدة وحدها (القديمة تبقى بلا وضع)
+              "agent_mode": body["agent_mode"] if "agent_mode" in body else saved.get("agent_mode", "" if saved else st["agent_mode"])}
         return self._check_workspace(ws, st)
 
     def _turn_opts(self, body: dict, st: dict, provider: Optional[str] = None, model: Optional[str] = None,
@@ -1246,6 +1248,7 @@ class Chat:
         if effort not in EFFORTS:
             raise ArchiveError("مستوى جهد غير معروف")
         ws = ws or self._workspace(body, st)        # مساحة عمل واحدة للمحادثة مهما كان المزوّد
+        ws = {**ws, "permission": modes.resolve(ws.get("agent_mode", ""), ws["permission"])}     # الوضع يضيّق ولا يرفع إلى auto
         if tools is not None and not tools:
             ws = {**ws, "permission": "off"}
         tools = ws["permission"] != "off"
@@ -1339,7 +1342,7 @@ class Chat:
 
     def _launch(self, job: Job, conv, ctx: dict, rows: list, user_content: list, tools: bool, st: dict,
                 ws: Optional[dict] = None) -> Job:
-        job.tools = tools
+        job.tools, job.agent_mode = tools, (ws or {}).get("agent_mode", "")
         if job.provider == "cli":
             ws = ws or {"permission": "read" if tools else "off", "env": "wsl", "root": st["api_tools_root"]}
             job.perm = ws["permission"] if tools else "off"
@@ -1427,6 +1430,8 @@ class Chat:
                 if perm not in ptools.PERMISSIONS or not os.path.isdir(ptools.local_path(root)):
                     perm = "off"
                 ws = {"permission": perm, "env": meta.get("env") if meta.get("env") in ptools.ENVS else "wsl", "root": root}
+                if meta.get("agent_mode") in modes.MODES and perm != "off":         # وضع الرد نفسه
+                    ws["agent_mode"] = meta["agent_mode"]
                 acc, model, effort, tools, ws = self._turn_opts(        # حساب الرد نفسه؛ وردود ما قبل الحسابات ⇒ الأساسي لمزوّدها
                     body, st, provider=provider, model=meta.get("model"), effort=meta.get("effort"), ws=ws,
                     account=meta.get("account") or {"cli": CLI_DEFAULT, "api": LEGACY_API}.get(provider))
@@ -1559,14 +1564,7 @@ class Chat:
                 "--append-system-prompt-file", str(ctx_file), "--strict-mcp-config"]
         argv += ["--resume", sid] if resume else ["--session-id", sid]
         perm = job.perm if job.tools else "off"
-        if perm == "read":
-            argv += ["--tools", ",".join(READ_TOOLS), "--allowed-tools", ",".join(READ_TOOLS)]
-        elif perm in ("ask", "auto"):
-            argv += ["--tools", ",".join(EXEC_TOOLS), "--allowed-tools", ",".join(EXEC_ALLOWED),
-                     "--permission-mode", "default", "--permission-prompt-tool", "stdio",
-                     "--settings", json.dumps(CLI_EXEC_SETTINGS, ensure_ascii=False)]
-        else:
-            argv += ["--tools", ""]
+        argv += modes.cli_flags(perm)
         if perm != "off" and files_dir and Path(files_dir).is_dir():
             argv += ["--add-dir", files_dir]
         return argv
@@ -1603,7 +1601,7 @@ class Chat:
             _atomic_write(tr_file(sid), tr)
         ctx_file = self.ctx_dir / f"{conv['uuid']}.md"           # السياق الحالي (يتبع «تحديث السياق») + لقطة الجلسة
         tr = tr_file(sid).read_text(encoding="utf-8")
-        _atomic_write(ctx_file, ctx["text"] + ("\n\n" + tr if tr else ""))
+        _atomic_write(ctx_file, ctx["text"] + modes.note_suffix(job.agent_mode) + ("\n\n" + tr if tr else ""))
         argv = self.cli_argv(job, sid, resume, ctx_file, ctx.get("files_dir"))
         if exec_mode:
             job.cli_tools = ptools.ProjectTools(cwd)
@@ -1827,6 +1825,8 @@ class Chat:
 
             def exec_calls(calls: list) -> tuple:
                 return executor.exec_tool_calls(job, tools, calls, max_rounds, APPROVAL_TIMEOUT_S)
+        if job.agent_mode:
+            system.append({"type": "text", "text": modes.system_note(job.agent_mode)})
         head = prefix_head(system, kw.get("tools"))     # system وtools نهائيان قبل بناء التاريخ
         messages = self.api_messages(rows, int(st["history_budget"]), tool_names=[d["name"] for d in defs], head=head) + \
             [{"role": "user", "content": user_content}] + job.api_tail
@@ -1843,6 +1843,7 @@ class Chat:
             tools, note = executor.project_tools(job, st)
             defs = ptools.tool_defs(job.perm)
             system += "\n\n" + note
+        system += modes.note_suffix(job.agent_mode)
 
         def replay(meta: dict) -> Optional[str]:
             if meta.get("provider") != job.provider:
@@ -1912,6 +1913,8 @@ class Chat:
             meta.update(tools_root=job.tools_root, permission=job.perm, env=job.env)
         if job.provider == "cli":           # الاستئناف يعود إلى المجلد والصلاحية نفسيهما (--resume مرتبط بالمجلد)
             meta.update(tools_root=job.tools_root, permission=job.perm, env="wsl", cwd=job.cli_cwd)
+        if job.agent_mode:
+            meta["agent_mode"] = job.agent_mode
         if job.warnings:
             meta["warnings"] = job.warnings
         if job.provider == "api" and job.prefix_hash and job.mode != "continue":
