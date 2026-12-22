@@ -1,0 +1,17 @@
+# Secrets, runtime data & manual backups (NEVER commit)
+data/
+backups/
+imports/
+*.db
+*.lock
+*.log
+.env
+.env.*
+
+# Python & Frontend builds
+__pycache__/
+*.pyc
+venv/
+.venv/
+node_modules/
+dist/

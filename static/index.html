@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Hub</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d97757'/%3E%3Ctext x='16' y='23' font-family='Segoe UI,Arial' font-size='20' font-weight='700' text-anchor='middle' fill='%23020617'%3EC%3C/text%3E%3C/svg%3E">
+<script src="/vendor/tailwind.js"></script>
+<script>
+  if (window.tailwind) tailwind.config = { theme: { extend: {
+    colors: { clay: { 400: '#e58e6f', 500: '#d97757', 600: '#c2613f' } },
+    fontFamily: { sans: ['"Segoe UI"', 'Tahoma', '"Noto Sans Arabic"', 'system-ui', 'sans-serif'],
+                  mono: ['"Cascadia Mono"', 'Consolas', '"DejaVu Sans Mono"', 'monospace'] } } } };
+</script>
+<style>
+  html, body { height: 100%; background: #020617; color: #e2e8f0; font-family: "Segoe UI", Tahoma, system-ui, sans-serif; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  code, pre, .mono { font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; }
+  .hidden { display: none !important; }
+
+  /* السجل */
+  #logView { direction: ltr; text-align: left; font-size: 12.5px; line-height: 1.55; }
+  .ll { white-space: pre-wrap; word-break: break-word; unicode-bidi: plaintext; padding: 0 10px; border-inline-start: 3px solid transparent; }
+  .ll.prompt { color: #64748b; }
+  .ll.red { background: rgba(220, 38, 38, .18); border-inline-start-color: #ef4444; color: #fecaca; font-weight: 600; }
+  .ll.yellow { background: rgba(234, 179, 8, .14); border-inline-start-color: #eab308; color: #fef08a; font-weight: 600; }
+  .ll.flash { animation: flash 1.6s ease-out 1; }
+  @keyframes flash { 0% { box-shadow: inset 0 0 0 2px #f87171; } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+
+  /* HANDOFF */
+  .md { line-height: 1.9; font-size: 14.5px; }
+  .md h1 { font-size: 1.35rem; font-weight: 700; margin: .2rem 0 1rem; color: #f8fafc; }
+  .md h2 { font-size: 1.15rem; font-weight: 700; margin: 2rem 0 .8rem; padding: .45rem .8rem; background: #0f172a; border-inline-start: 4px solid #d97757; border-radius: 6px; color: #f8fafc; scroll-margin-top: 12px; }
+  .md h3 { font-size: 1.02rem; font-weight: 700; margin: 1.4rem 0 .5rem; color: #e2e8f0; }
+  .md h4, .md h5, .md h6 { font-weight: 700; margin: 1rem 0 .4rem; }
+  .md p { margin: .55rem 0; }
+  .md ul, .md ol { margin: .5rem 0; padding-inline-start: 1.4rem; }
+  .md ul { list-style: disc; } .md ol { list-style: decimal; }
+  .md li { margin: .25rem 0; }
+  .md code, .mdi code { direction: ltr; unicode-bidi: isolate; display: inline-block; background: #1e293b; color: #7dd3fc; padding: 0 .35rem; border-radius: 4px; font-size: .86em; line-height: 1.6; }
+  .md pre { direction: ltr; text-align: left; background: #0b1220; border: 1px solid #1e293b; border-radius: 8px; padding: .8rem; overflow-x: auto; font-size: 12.5px; margin: .7rem 0; }
+  .md blockquote { border-inline-start: 3px solid #475569; background: #0f172a; padding: .4rem .9rem; margin: .7rem 0; border-radius: 4px; color: #cbd5e1; }
+  .md table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 13.5px; }
+  .md th, .md td { border: 1px solid #1e293b; padding: .4rem .6rem; vertical-align: top; text-align: start; }
+  .md th { background: #0f172a; font-weight: 700; }
+  .md tr:nth-child(even) td { background: rgba(15, 23, 42, .5); }
+  .md hr { border-color: #1e293b; margin: 1.2rem 0; }
+  .md a { color: #7dd3fc; text-decoration: underline; }
+  .mk { padding: 0 .4rem; border-radius: 4px; font-weight: 700; font-size: .85em; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+  .mk-red { background: #7f1d1d; color: #fecaca; } .mk-yellow { background: #713f12; color: #fef08a; } .mk-green { background: #14532d; color: #bbf7d0; }
+
+  /* مفتاح تشغيل/إيقاف */
+  .sw { position: relative; width: 42px; height: 24px; flex: none; }
+  .sw input { position: absolute; inset: 0; opacity: 0; cursor: pointer; z-index: 1; margin: 0; }
+  .sw span { position: absolute; inset: 0; background: #334155; border-radius: 999px; transition: background .15s; }
+  .sw span::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; background: #e2e8f0; border-radius: 50%; transition: transform .15s; }
+  .sw input:checked + span { background: #d97757; }
+  .sw input:checked + span::after { transform: translateX(-18px); }
+  .sw.danger input:checked + span { background: #dc2626; }
+  .field { background: #0b1220; border: 1px solid #334155; border-radius: 8px; padding: .4rem .6rem; color: #e2e8f0; width: 100%; outline: none; }
+  .field:focus { border-color: #d97757; }
+  .btn { border-radius: 8px; padding: .5rem .95rem; font-weight: 600; font-size: 14px; transition: background .15s, opacity .15s; white-space: nowrap; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .tab { padding: .6rem 1.1rem; border-bottom: 2px solid transparent; color: #94a3b8; font-weight: 600; }
+  .tab.active { color: #f8fafc; border-bottom-color: #d97757; }
+  .sub { padding: .35rem .9rem; border-radius: 999px; color: #94a3b8; font-size: 14px; font-weight: 600; }
+  .sub.active { background: #1e293b; color: #f8fafc; }
+  .chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .15rem .65rem; font-size: 12.5px; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; }
+  .chip b { color: #f8fafc; font-weight: 600; }
+  .chip.yellow { background: #422006; border-color: #a16207; color: #fef08a; }
+  .chip.green { background: #052e16; border-color: #15803d; color: #bbf7d0; }
+  .chip.red { background: #450a0a; border-color: #b91c1c; color: #fecaca; }
+  .chip.blue { background: #082f49; border-color: #0369a1; color: #bae6fd; }
+  .card { border-radius: .75rem; border: 1px solid #1e293b; background: #0f172a; }
+  .lbl { color: #94a3b8; font-size: 13px; }
+</style>
+</head>
+<body class="overflow-hidden">
+<div class="flex h-screen">
+
+  <!-- القائمة الجانبية -->
+  <aside class="w-64 shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col">
+    <div class="px-4 py-4 border-b border-slate-800 flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-clay-500 flex items-center justify-center font-bold text-slate-950" style="background:#d97757">C</div>
+      <div>
+        <div class="font-bold text-slate-50 leading-tight" dir="ltr">Claude Hub</div>
+        <div class="text-xs text-slate-500">لوحة المشاريع والحلقات</div>
+      </div>
+    </div>
+    <div class="px-2 pt-3"><button id="btnAccounts" class="w-full text-right px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-300 flex items-center gap-2">
+      <span>⚙</span><span class="font-semibold">الحسابات (المحركات)</span><span id="accBadge" class="hidden mr-auto chip yellow"></span></button></div>
+    <div class="px-2 pt-1"><button id="btnChat" class="w-full text-right px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-300 flex items-center gap-2">
+      <span>💬</span><span class="font-semibold">المحادثة</span></button></div>
+    <div class="px-2 pt-1"><button id="btnArchive" class="w-full text-right px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-300 flex items-center gap-2">
+      <span>🗄</span><span class="font-semibold">أرشيف كلود</span></button></div>
+    <div class="px-3 pt-3 pb-1 text-xs font-semibold text-slate-500">المشاريع</div>
+    <nav id="projectList" class="flex-1 overflow-y-auto px-2 space-y-1"></nav>
+    <div class="p-3 border-t border-slate-800">
+      <button id="btnAddToggle" class="btn w-full bg-slate-800 hover:bg-slate-700 text-slate-100">+ إضافة مشروع</button>
+      <form id="addForm" class="hidden mt-3 space-y-2">
+        <input id="addName" class="field text-sm" placeholder="اسم المشروع" autocomplete="off">
+        <input id="addPath" class="field text-sm mono" dir="ltr" placeholder="/mnt/c/my-project" autocomplete="off">
+        <div class="flex gap-2">
+          <button type="submit" class="btn flex-1 text-slate-950" style="background:#d97757">إضافة</button>
+          <button type="button" id="btnAddCancel" class="btn bg-slate-800 hover:bg-slate-700">إلغاء</button>
+        </div>
+        <p class="text-xs text-slate-500">المسار داخل WSL. مسار ويندوز مثل <span dir="ltr" class="mono">C:\x</span> يُحوَّل تلقائياً.</p>
+      </form>
+    </div>
+    <div class="px-3 py-2 border-t border-slate-800 text-xs text-slate-500 flex items-center gap-2">
+      <span id="connDot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+      <span id="connText">جارٍ الاتصال…</span>
+    </div>
+  </aside>
+
+  <!-- المحتوى -->
+  <main class="flex-1 min-w-0 flex flex-col">
+    <div id="empty" class="hidden flex-1 flex items-center justify-center text-slate-500">لا توجد مشاريع. أضف مشروعاً من القائمة الجانبية.</div>
+
+    <!-- الحسابات -->
+    <div id="accountsView" class="hidden flex-1 min-h-0 overflow-y-auto">
+      <header class="px-6 py-3 border-b border-slate-800 flex flex-wrap items-center gap-4">
+        <div class="flex-1 min-w-0">
+          <h1 class="text-xl font-bold text-slate-50">الحسابات (المحركات)</h1>
+          <div class="text-xs text-slate-500">تختار الحلقة أول حساب مفعّل حسب الأولوية (الأصغر أولاً) ليس في استراحة للنموذج المطلوب. <span class="mono" dir="ltr">accounts.json</span> تملكه اللوحة، و<span class="mono" dir="ltr">accounts-state.json</span> يملكه السكربت (قراءة فقط هنا).</div>
+        </div>
+        <button id="btnResumeNow" class="hidden btn bg-amber-700 hover:bg-amber-600 text-amber-50">تصفير الاستراحة واستئناف الآن</button>
+        <span id="resumePending" class="hidden chip yellow">إشارة resume-now بانتظار الحلقة</span>
+      </header>
+      <div class="p-5 space-y-4">
+        <form id="accAddForm" class="card p-4 flex flex-wrap items-end gap-3">
+          <label class="block"><span class="lbl">اسم الحساب</span><input id="accLabel" class="field mt-1" style="width:240px" placeholder="مثلاً: حساب العمل" autocomplete="off"></label>
+          <label class="block"><span class="lbl">الأولوية</span><input id="accPriority" type="number" lang="en" min="0" max="999" value="5" class="field mt-1 mono" dir="ltr" style="width:90px"></label>
+          <button type="submit" class="btn text-slate-950" style="background:#d97757">+ إضافة حساب</button>
+          <p class="text-xs text-slate-500 basis-full">يُنشأ مجلد <span class="mono" dir="ltr">~/claude-hub/data/accounts/&lt;id&gt;</span> بصلاحية 700، ويُنسخ إليه <span class="mono" dir="ltr">~/.claude/settings.json</span> وحده (لا ملفات اعتماد) ليتطابق سلوك الصلاحيات. بعدها «فتح نافذة دخول».</p>
+        </form>
+        <div id="accList" class="space-y-3"></div>
+        <p id="accLoginNote" class="text-xs text-slate-500"></p>
+      </div>
+    </div>
+
+    <div id="content" class="flex-1 min-h-0 flex flex-col">
+      <!-- رأس المشروع -->
+      <header class="px-6 py-3 border-b border-slate-800 flex items-center gap-4">
+        <div class="min-w-0 flex-1">
+          <h1 id="projName" class="text-xl font-bold text-slate-50 truncate">—</h1>
+          <div id="projPath" class="text-xs text-slate-500 mono truncate" dir="ltr" style="text-align:right">—</div>
+        </div>
+        <button id="decBadge" class="hidden chip blue text-sm"></button>
+        <div id="projWarn" class="hidden text-sm text-red-300 bg-red-950 border border-red-900 rounded-lg px-3 py-1"></div>
+        <button id="btnDelete" class="btn bg-slate-800 hover:bg-red-900 text-slate-300 text-sm">حذف من القائمة</button>
+      </header>
+
+      <div class="flex-1 min-h-0 overflow-y-auto" id="scrollRoot">
+        <!-- بطاقة حسم القرار -->
+        <section id="decisionCard" class="hidden m-5 mb-0 rounded-xl border-2 border-amber-600" style="background:rgba(66,32,6,.35)">
+          <div class="px-5 py-3 border-b border-amber-800 flex flex-wrap items-center gap-3">
+            <span class="text-lg font-bold text-amber-100">حسم القرار واستئناف الحلقة</span>
+            <span id="dcKind" class="mk mk-yellow"></span>
+            <select id="dcItem" class="hidden field text-sm mono" dir="ltr" style="width:auto"></select>
+            <span id="dcStop" class="text-xs text-amber-300 mono mr-auto" dir="ltr" style="text-align:left; word-break:break-word; max-width:60%"></span>
+          </div>
+          <div class="px-5 py-4 space-y-3">
+            <div id="dcText" class="md bg-slate-950 border border-slate-800 rounded-lg px-4 py-2" style="max-height:300px; overflow-y:auto; font-size:13.5px"></div>
+            <div id="dcArbiter" class="hidden text-sm rounded-lg border border-red-800 bg-red-950 text-red-100 px-3 py-2" dir="auto"></div>
+            <div id="dcMig" class="hidden text-sm rounded-lg border border-amber-800 bg-slate-950 text-amber-100 px-3 py-2"></div>
+            <div id="dcP5" class="hidden text-sm rounded-lg border border-emerald-800 bg-slate-950 text-emerald-100 px-3 py-2 space-y-2">
+              <div><b>اعتماد الهجرات كما هي الآن</b> — <span class="mono" dir="ltr">P5-APPROVED-BY-OWNER</span>: يُكتب في §3 مربوطاً ببصمة كل ملف، وتمنح الحلقة رمز الهجرة لخطوة P-5 (ملف يتغيّر بعده يُبطل الاعتماد).</div>
+              <div id="dcP5Files" class="mono text-xs" dir="ltr" style="text-align:left"></div>
+              <div class="flex gap-2"><button id="dcP5Resume" class="btn text-slate-950" style="background:#d97757">اعتماد الهجرات واستئناف الحلقة</button>
+                <button id="dcP5Only" class="btn bg-slate-800 hover:bg-slate-700 text-slate-100">اعتماد الهجرات فقط</button></div>
+            </div>
+            <div id="dcErrors" class="hidden text-xs text-red-300"></div>
+            <div class="grid gap-3" style="grid-template-columns: minmax(160px, 220px) 1fr">
+              <label class="block"><span class="lbl">معرّف القرار <span id="dcIdReq" class="text-red-300"></span></span>
+                <input id="dcId" class="field mt-1 mono" dir="ltr" placeholder="E-8.1" autocomplete="off"></label>
+              <div class="block"><span class="lbl">الحالة التالية <span class="mono text-xs" dir="ltr">STATUS</span></span>
+                <div class="flex flex-wrap items-center gap-3 mt-1">
+                  <select id="dcStatus" class="field mono" dir="ltr" style="width:auto"></select>
+                  <span id="dcBasis" class="text-xs text-slate-400 mono" dir="ltr"></span>
+                </div></div>
+            </div>
+            <label class="block"><span class="lbl">رد المالك — يُسجَّل حرفياً في HANDOFF.md و<span class="mono" dir="ltr">decisions.jsonl</span></span>
+              <textarea id="dcReply" dir="auto" class="field mt-1 text-sm" style="height:110px; line-height:1.8; resize:vertical" placeholder="مثلاً: أعتمد E-8.1 كما هو."></textarea></label>
+            <div id="dcResumeCmd" class="mono text-xs text-slate-500 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap" dir="ltr" style="text-align:left"></div>
+            <div class="flex flex-wrap items-center gap-3">
+              <button id="dcApplyResume" class="btn text-slate-950" style="background:#d97757">اعتماد القرار واستئناف الحلقة</button>
+              <button id="dcApply" class="btn bg-slate-800 hover:bg-slate-700 text-slate-100">اعتماد القرار فقط</button>
+              <span id="dcMsg" class="text-sm text-slate-400"></span>
+            </div>
+            <p class="text-xs text-slate-500">التنفيذ حتمي بلا أي نداء claude: <span class="mono" dir="ltr">handoff_tool.py apply-decision --by owner</span> يحوّل العلامة إلى <span class="mono" dir="ltr">OWNER-DECIDED</span>، ويضبط STATUS، ويضيف صفاً في §5 وسطراً في <span class="mono" dir="ltr">decisions.jsonl</span>. تُحفظ نسخة من HANDOFF.md في <span class="mono" dir="ltr">data/backups/</span> قبل الكتابة، ويُرفض الحسم أثناء عمل الحلقة. الاستئناف يشغّل الحلقة بآخر إعدادات محفوظة للمشروع.</p>
+          </div>
+        </section>
+
+        <!-- بطاقة التحكم بالحلقة -->
+        <section class="m-5 rounded-xl border border-slate-800 bg-slate-900">
+          <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-start gap-x-6 gap-y-3">
+            <div class="min-w-0 flex-1" style="min-width:280px">
+              <div class="text-xs text-slate-500 mb-1">المهمة الحالية <span class="mono" dir="ltr">(HANDOFF.md)</span></div>
+              <div id="taskTitle" class="text-lg font-semibold text-slate-50" dir="auto">—</div>
+              <div id="taskMeta" class="mdi text-xs text-slate-400 mt-1 space-y-0.5"></div>
+            </div>
+            <div class="flex flex-col items-start gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="statusBadge" class="mono text-sm font-bold px-3 py-1 rounded-full bg-slate-800 text-slate-300" dir="ltr">—</span>
+                <span id="roundBadge" class="hidden text-xs px-2 py-1 rounded-full bg-slate-800 text-slate-300"></span>
+                <span id="rawStatus" class="hidden text-xs text-slate-500 mono" dir="ltr"></span>
+              </div>
+              <div id="loopState" class="flex items-center gap-2 text-sm"></div>
+              <div id="lastLoop" class="hidden text-xs text-slate-500 mono" dir="ltr" style="max-width:520px; text-align:left; word-break:break-word"></div>
+              <div id="stopBadge" class="hidden flex items-center gap-2 text-sm bg-amber-950 border border-amber-800 text-amber-200 rounded-lg px-3 py-1">
+                <span>⏸ ملف <span class="mono" dir="ltr">STOP_LOOP</span> موجود</span>
+                <button id="btnStopDelete" class="underline font-semibold hover:text-amber-50">حذفه</button>
+              </div>
+            </div>
+          </div>
+          <div id="flagBox" class="mdi hidden px-5 py-3 border-b border-slate-800 space-y-2"></div>
+          <div id="activityBar" class="hidden px-5 py-3 border-b border-slate-800">
+            <div id="actChips" class="flex flex-wrap items-center gap-2"></div>
+            <details id="actGitBox" class="hidden mt-2"><summary class="text-xs text-slate-400 cursor-pointer">الملفات قيد التعديل</summary>
+              <div id="actGit" class="mono text-xs text-slate-300 mt-1 space-y-0.5" dir="ltr" style="text-align:left; max-height:160px; overflow-y:auto"></div></details>
+          </div>
+          <!-- v3: تقدّم بنود المهمة الحالية (من tasks.md عبر handoff_tool.py tasks-progress) -->
+          <div id="progressBox" class="hidden px-5 py-3 border-b border-slate-800"></div>
+
+          <!-- v4: التشغيل التلقائي الكامل — عدد المهام والزر هما الظاهران؛ الباقي تحت «متقدم» (يُحفظ لكل مشروع) -->
+          <div id="autoCard" class="px-5 py-4 border-b border-slate-800" data-feat="autonomous">
+            <div class="flex flex-wrap items-end gap-3">
+              <label class="block text-sm"><span class="text-slate-400">عدد المهام</span>
+                <input id="autoTasks" type="number" lang="en" min="1" max="99" class="field mt-1 mono" dir="ltr" style="width:110px"></label>
+              <button id="btnAuto" class="btn text-slate-950" style="background:#d97757">▶ تشغيل تلقائي كامل</button>
+              <button id="btnPreflight" type="button" class="btn bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm">فحص الإقلاع</button>
+              <button id="btnSoftStop2" type="button" class="btn bg-amber-900 hover:bg-amber-800 text-amber-100 text-sm">⏸ إيقاف ناعم</button>
+              <span id="autoMsg" class="text-sm text-slate-400"></span>
+            </div>
+            <div id="autoLine" class="mt-2 text-xs text-slate-400"></div>
+            <div id="pfBox" class="hidden mt-3 text-sm space-y-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2"></div>
+            <details id="autoAdv" class="mt-3"><summary class="text-sm text-slate-300 cursor-pointer">متقدم</summary>
+              <div class="grid gap-3 mt-3" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))">
+                <label class="block text-sm"><span class="text-slate-400">المنفّذ</span><select id="aExec" class="field mt-1" dir="ltr"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="fable">Fable</option></select></label>
+                <label class="block text-sm"><span class="text-slate-400">المراجعة</span><select id="aReview" class="field mt-1" dir="ltr"><option value="sensitive">sensitive — الحساسة وحدها</option><option value="on">on — كل مهمة</option><option value="off">off — بلا مراجع</option></select></label>
+                <label class="block text-sm"><span class="text-slate-400">المراجع</span><select id="aReviewer" class="field mt-1" dir="ltr"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="fable">Fable</option></select></label>
+                <label class="block text-sm"><span class="text-slate-400">مفوَّض غير الحرج</span><select id="aNonCrit" class="field mt-1" dir="ltr"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="fable">Fable</option></select></label>
+                <label class="block text-sm"><span class="text-slate-400">مفوَّض الحرج ومحكّم الهجرات</span><select id="aCrit" class="field mt-1" dir="ltr"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="fable">Fable</option></select></label>
+                <label class="block text-sm"><span class="text-slate-400">عدد الجولات</span><input id="aRounds" type="number" lang="en" min="1" max="9" class="field mt-1 mono" dir="ltr"></label>
+                <label class="flex items-center gap-2 cursor-pointer text-sm pt-6"><span class="sw"><input id="aEsc" type="checkbox"><span></span></span>التصعيد (sonnet ⇒ opus ⇒ Fable)</label>
+                <label class="flex items-center gap-2 cursor-pointer text-sm pt-6" data-feat="resume_across_tasks"><span class="sw"><input id="aAcross" type="checkbox"><span></span></span>استئناف الجلسة عبر المهام <span class="mono text-xs" dir="ltr">--resume-across-tasks</span></label>
+              </div>
+              <div id="aOffWarn" class="hidden mt-2 text-xs text-amber-300">بلا مراجعة مستقلة — كل المهام تدخل قائمة مراجعتك</div>
+              <div class="mt-3"><button id="btnAutoSave" type="button" class="btn bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">حفظ لهذا المشروع</button></div>
+            </details>
+            <div id="autoCmd" class="mt-3 mono text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap" dir="ltr" style="text-align:left"></div>
+          </div>
+          <details id="manualBox"><summary class="px-5 py-3 text-sm text-slate-400 cursor-pointer">التشغيل اليدوي (v3.2)</summary>
+          <div class="px-5 py-4 grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr))">
+            <label class="block text-sm"><span class="text-slate-400">نموذج التنفيذ <span class="mono text-xs" dir="ltr">--exec-model</span></span>
+              <select id="execSel" class="field mt-1" dir="ltr"><option value="sonnet">Sonnet (claude-sonnet-5-5)</option><option value="opus">Opus (claude-opus-5-5)</option><option value="haiku">Haiku (claude-haiku-5-5)</option><option value="__custom">مخصص…</option></select>
+              <input id="execCustom" class="field mt-1 mono hidden" dir="ltr" placeholder="model-id"></label>
+            <label class="block text-sm"><span class="text-slate-400">نموذج المراجعة <span class="mono text-xs" dir="ltr">--review-model</span></span>
+              <select id="reviewSel" class="field mt-1" dir="ltr"><option value="opus">Opus (claude-opus-5-5)</option><option value="sonnet">Sonnet (claude-sonnet-5-5)</option><option value="haiku">Haiku (claude-haiku-5-5)</option><option value="__custom">مخصص…</option></select>
+              <input id="reviewCustom" class="field mt-1 mono hidden" dir="ltr" placeholder="model-id"></label>
+            <label class="block text-sm"><span class="text-slate-400">عدد المهام <span class="mono text-xs" dir="ltr">--max-tasks</span></span>
+              <input id="maxTasks" type="number" lang="en" min="1" max="99" class="field mt-1 mono" dir="ltr"></label>
+            <label class="block text-sm"><span class="text-slate-400">أقصى جولات <span class="mono text-xs" dir="ltr">--max-rounds</span></span>
+              <input id="maxRounds" type="number" lang="en" min="1" max="99" class="field mt-1 mono" dir="ltr"></label>
+            <div class="text-sm space-y-3 pt-1">
+              <label class="flex items-center gap-2 cursor-pointer"><span class="sw"><input id="dryRun" type="checkbox"><span></span></span>
+                <span class="mono text-xs" dir="ltr">--dry-run</span></label>
+            </div>
+          </div>
+
+          <div class="px-5 pb-4 grid gap-4 border-t border-slate-800 pt-4" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr))">
+            <label class="block text-sm"><span class="text-slate-400">سياسة الهجرات <span class="mono text-xs" dir="ltr">--allow-migrations</span></span>
+              <select id="allowMig" class="field mt-1">
+                <option value="off">off — الافتراضي: يتوقف للمالك</option>
+                <option value="spec" data-feat="migrations_modes">spec — ما أعلنته المواصفة فقط (موصى به للدفعات الطويلة)</option>
+                <option value="on">on — كل هجرة تجتاز الفلتر</option>
+              </select>
+              <span class="block text-xs text-slate-500 mt-1"><span class="mono" dir="ltr">RunPython</span> و<span class="mono" dir="ltr">RunSQL</span> تتوقفان للمالك في كل الأوضاع.</span></label>
+            <label class="block text-sm" data-feat="auto_decide"><span class="text-slate-400">تفويض قرارات <span class="mono text-xs" dir="ltr">OWNER-DECISION</span> <span class="mono text-xs" dir="ltr">--auto-decide</span></span>
+              <select id="autoDecide" class="field mt-1">
+                <option value="off">off — كل قرار للمالك</option>
+                <option value="non-critical">non-critical — غير الحرجة عبر Opus</option>
+                <option value="all">all — غير الحرجة عبر Opus + الحرجة عبر Fable</option>
+              </select>
+              <span id="autoAllNote" class="block text-xs text-slate-500 mt-1"></span></label>
+            <div class="block text-sm" data-feat="critical_model"><span class="text-slate-400">النموذج الحرج <span class="mono text-xs" dir="ltr">--critical-model</span></span>
+              <div class="flex gap-2 mt-1">
+                <select id="critSel" class="field mono" dir="ltr"></select>
+                <button id="btnFableCheck" type="button" class="btn bg-slate-800 hover:bg-slate-700 text-sm">فحص توفر Fable</button>
+              </div>
+              <input id="critCustom" class="field mt-1 mono hidden" dir="ltr" placeholder="model-id">
+              <span id="fableState" class="block text-xs text-slate-500 mt-1"></span></div>
+            <label class="block text-sm" data-feat="step_timeout"><span class="text-slate-400">مهلة الخطوة (دقائق) <span class="mono text-xs" dir="ltr">--step-timeout-min</span></span>
+              <input id="stepTimeout" type="number" lang="en" min="1" max="1440" class="field mt-1 mono" dir="ltr"></label>
+            <label class="block text-sm" data-feat="max_wait"><span class="text-slate-400">سقف الانتظار (ساعات) <span class="mono text-xs" dir="ltr">--max-wait-hours</span></span>
+              <input id="maxWait" type="number" lang="en" min="0" max="72" class="field mt-1 mono" dir="ltr"></label>
+            <label class="block text-sm" data-feat="max_auto_decisions"><span class="text-slate-400">سقف القرارات التلقائية <span class="mono text-xs" dir="ltr">--max-auto-decisions</span></span>
+              <input id="maxAuto" type="number" lang="en" min="0" max="99" class="field mt-1 mono" dir="ltr"></label>
+          </div>
+          <div id="featNote" class="hidden px-5 pb-3 text-xs text-amber-300"></div>
+
+          <div class="px-5 pb-2"><div id="cmdPreview" class="mono text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 overflow-x-auto whitespace-nowrap" dir="ltr" style="text-align:left"></div></div>
+          <div class="px-5 py-4 flex flex-wrap items-center gap-3">
+            <button id="btnStart" class="btn text-slate-950" style="background:#d97757">▶ تشغيل الحلقة</button>
+            <button id="btnSoftStop" class="btn bg-amber-900 hover:bg-amber-800 text-amber-100">⏸ إيقاف ناعم</button>
+            <button id="btnSaveDefaults" class="btn bg-slate-800 hover:bg-slate-700 text-slate-200">حفظ كإعدادات افتراضية لهذا المشروع</button>
+            <span id="ctlMsg" class="text-sm text-slate-400"></span>
+          </div>
+          </details>
+          <pre id="startOut" class="hidden mx-5 mb-4 mono text-xs bg-slate-950 border border-slate-800 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap" dir="ltr" style="text-align:left"></pre>
+        </section>
+
+        <!-- التبويبات -->
+        <section class="mx-5 mb-5 rounded-xl border border-slate-800 bg-slate-900">
+          <div class="flex border-b border-slate-800 px-2">
+            <button class="tab active" data-tab="logs">السجل الحي</button>
+            <button class="tab" data-tab="handoff" dir="ltr">HANDOFF.md</button>
+            <button class="tab" data-tab="memory">الذاكرة</button>
+            <button class="tab" data-tab="decisions">قرارات حُسمت تلقائياً <span id="decTabCount" class="hidden chip blue mr-1"></span></button>
+            <button class="tab" data-tab="metrics">الأرقام</button>
+          </div>
+
+          <!-- السجل -->
+          <div id="tab-logs" class="p-4">
+            <div class="flex flex-wrap items-center gap-3 mb-3">
+              <select id="logSel" class="field mono text-sm" dir="ltr" style="width:auto; max-width:100%"></select>
+              <button id="btnLogRefresh" class="btn bg-slate-800 hover:bg-slate-700 text-sm">تحديث القائمة</button>
+              <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer"><span class="sw"><input id="autoScroll" type="checkbox" checked><span></span></span>تتبّع آخر سطر</label>
+              <span id="sseState" class="text-xs text-slate-500"></span>
+              <button id="alertChip" class="hidden mr-auto text-sm font-bold rounded-full px-3 py-1 bg-red-950 border border-red-800 text-red-200"></button>
+            </div>
+            <div id="logFile" class="text-xs text-slate-500 mono mb-1" dir="ltr" style="text-align:left"></div>
+            <div id="logView" class="mono bg-slate-950 border border-slate-800 rounded-lg py-2" style="height:52vh; overflow-y:auto"></div>
+            <p class="text-xs text-slate-500 mt-2">تُبرَز بالأحمر الأسطر التي تحوي <span class="mono" dir="ltr">BLOCKED</span> أو <span class="mono" dir="ltr">STOP:</span>، وبالأصفر <span class="mono" dir="ltr">STOP-POINT</span> و<span class="mono" dir="ltr">OWNER-DECISION</span>. نص التعليمات المكرَّر في رأس سجلات الخطوات يظهر باهتاً ولا يُعدّ تنبيهاً.</p>
+          </div>
+
+          <!-- HANDOFF -->
+          <div id="tab-handoff" class="hidden p-4">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="text-sm text-slate-400">انتقال سريع:</span>
+              <button class="btn bg-slate-800 hover:bg-slate-700 text-sm" data-sec="1">١ · المهمة</button>
+              <button class="btn bg-slate-800 hover:bg-slate-700 text-sm" data-sec="2">٢ · القبول والبوابات</button>
+              <button class="btn text-slate-950 text-sm" style="background:#d97757" data-sec="3">٣ · تقرير المنفّذ و sqlmigrate</button>
+              <button class="btn text-slate-950 text-sm" style="background:#d97757" data-sec="4">٤ · المراجعة وقرارات المالك</button>
+              <button class="btn bg-slate-800 hover:bg-slate-700 text-sm" data-sec="5">٥ · السجل</button>
+              <button id="btnHandoffRefresh" class="btn bg-slate-800 hover:bg-slate-700 text-sm mr-auto">تحديث</button>
+              <span id="handoffInfo" class="text-xs text-slate-500"></span>
+            </div>
+            <div id="handoffView" class="md bg-slate-950 border border-slate-800 rounded-lg p-5" style="height:64vh; overflow-y:auto"></div>
+          </div>
+
+          <!-- القرارات -->
+          <div id="tab-decisions" class="hidden p-4">
+            <div class="flex flex-wrap items-center gap-3 mb-3">
+              <span class="text-sm text-slate-400">من <span class="mono" dir="ltr">.claude/logs/decisions.jsonl</span> (لا من HANDOFF.md)</span>
+              <span id="decInfo" class="text-xs text-slate-500"></span>
+              <span class="mr-auto"></span>
+              <select id="sumSel" class="field mono text-sm" dir="ltr" style="width:auto"></select>
+              <button id="btnSum" class="btn bg-slate-800 hover:bg-slate-700 text-sm">ملخص الدفعة</button>
+              <button id="btnDecRefresh" class="btn bg-slate-800 hover:bg-slate-700 text-sm">تحديث</button>
+            </div>
+            <div id="sumView" class="hidden md bg-slate-950 border border-slate-800 rounded-lg p-4 mb-3" style="max-height:44vh; overflow-y:auto"></div>
+            <div id="decList" class="space-y-3" style="max-height:64vh; overflow-y:auto"></div>
+          </div>
+
+          <!-- الذاكرة -->
+          <div id="tab-metrics" class="hidden p-4">
+            <div class="flex items-center gap-3 mb-3"><span class="text-sm text-slate-400">من <span class="mono" dir="ltr">~/claude-hub/data/metrics.jsonl</span>، مجمّعاً بحسب المنفّذ ووضع المراجعة</span>
+              <button id="btnMetrics" class="btn bg-slate-800 hover:bg-slate-700 text-sm mr-auto">تحديث</button></div>
+            <div id="metricsView" class="md"></div>
+          </div>
+          <div id="tab-memory" class="hidden p-4">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <button class="sub active" data-mem="project">ذاكرة المشروع</button>
+              <button class="sub" data-mem="global">الذاكرة العامة</button>
+              <span id="memPath" class="text-xs text-slate-500 mono" dir="ltr"></span>
+              <span id="memExcl" class="hidden text-xs rounded-full px-2 py-0.5"></span>
+              <span id="memMsg" class="text-sm text-slate-400 mr-auto"></span>
+              <button id="btnMemSave" class="btn text-slate-950" style="background:#d97757">حفظ</button>
+            </div>
+            <textarea id="memText" dir="auto" spellcheck="false" class="field mono text-sm" style="height:56vh; line-height:1.7; resize:vertical"></textarea>
+            <p class="text-xs text-slate-500 mt-2">الحفظ فوري بالزر أو <span class="mono" dir="ltr">Ctrl+S</span>. قبل حفظ ذاكرة المشروع يُضاف السطر <span class="mono" dir="ltr">/.claude/MEMORY.md</span> إلى <span class="mono" dir="ltr">.git/info/exclude</span> إن لم يكن موجوداً، فتبقى شجرة git نظيفة.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="toasts" class="fixed bottom-4 left-4 space-y-2 z-50" style="max-width:480px"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const S = { projects: [], current: null, status: null, tab: 'logs', mem: 'project', memLoaded: '', es: null,
+            alerts: 0, lastAlertEl: null, inPrompt: false, handoffMtime: null, handoffShown: null, formFor: null,
+            view: 'project', features: {}, models: null, act: null, actBusy: false, actTimer: null, wasRunning: null,
+            dc: null, dcSig: '', dcMtime: null, dcBusy: false, dcStatusTouched: false, decs: null, accounts: null };
+
+// ── أدوات ────────────────────────────────────────────────────────────────────
+async function api(method, url, body) {
+  const opt = { method, headers: { 'X-Claude-Hub': '1' } };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(url, opt);
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* لا جسم */ }
+  if (!r.ok) {
+    let msg = data && data.detail ? data.detail : ('HTTP ' + r.status);
+    if (Array.isArray(msg)) msg = msg.map(x => x.msg || JSON.stringify(x)).join(' · ');
+    throw new Error(msg);
+  }
+  return data;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function toast(msg, kind) {
+  const el = document.createElement('div');
+  const colors = { ok: 'bg-emerald-950 border-emerald-800 text-emerald-100', err: 'bg-red-950 border-red-800 text-red-100',
+                   warn: 'bg-amber-950 border-amber-800 text-amber-100', info: 'bg-slate-800 border-slate-700 text-slate-100' };
+  el.className = 'border rounded-lg px-4 py-2 text-sm shadow-lg ' + (colors[kind] || colors.info);
+  el.style.wordBreak = 'break-word';
+  el.dir = 'auto';
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), kind === 'err' || kind === 'warn' ? 9000 : 3500);
+}
+function fmtDuration(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? h + 'س ' : '') + (h || m ? m + 'د ' : '') + s + 'ث';
+}
+function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+
+// ── المشاريع ─────────────────────────────────────────────────────────────────
+async function loadProjects(selectId) {
+  const data = await api('GET', '/api/projects');
+  S.projects = data.projects;
+  const saved = selectId || localStorage.getItem('hub.project');
+  const next = S.projects.find(p => p.id === saved) || S.projects[0] || null;
+  renderProjects(next ? next.id : null);
+  if (next) selectProject(next.id); else { S.current = null; closeStream(); $('content').classList.add('hidden'); $('empty').classList.remove('hidden'); }
+}
+function renderProjects(activeId) {
+  const nav = $('projectList');
+  nav.innerHTML = '';
+  for (const p of S.projects) {
+    const b = document.createElement('button');
+    b.className = 'w-full text-right px-3 py-2 rounded-lg hover:bg-slate-800 ' + (p.id === activeId ? 'bg-slate-800 text-slate-50' : 'text-slate-300');
+    b.innerHTML = '<div class="font-semibold truncate" dir="auto">' + esc(p.name) + '</div><div class="text-xs text-slate-500 mono truncate" dir="ltr" style="text-align:right">' + esc(p.path) + '</div>';
+    b.onclick = () => selectProject(p.id);
+    nav.appendChild(b);
+  }
+}
+function selectProject(id) {
+  if (S.view !== 'project') showView('project');
+  if (S.current === id) return;
+  if (memDirty() && !confirm('في محرر الذاكرة تعديلات غير محفوظة. تجاهلها؟')) return;
+  S.current = id; S.status = null; S.handoffShown = null; S.formFor = null;
+  S.act = null; S.wasRunning = null; S.dc = null; S.dcSig = ''; S.dcMtime = null; S.decs = null;
+  $('activityBar').classList.add('hidden'); $('progressBox').classList.add('hidden'); $('decisionCard').classList.add('hidden'); $('decBadge').classList.add('hidden');
+  localStorage.setItem('hub.project', id);
+  const p = S.projects.find(x => x.id === id);
+  renderProjects(id);
+  $('empty').classList.add('hidden'); $('content').classList.remove('hidden');
+  $('projName').textContent = p.name; $('projPath').textContent = p.path;
+  $('startOut').classList.add('hidden'); $('ctlMsg').textContent = '';
+  fillForm(p.defaults); S.formFor = id;
+  refreshStatus();
+  loadLogList().then(() => openStream('latest'));
+  if (S.tab === 'handoff') loadHandoff();
+  if (S.tab === 'memory') loadMemory();
+  loadDecisions();
+}
+
+// ── نموذج الإعدادات ──────────────────────────────────────────────────────────
+function setModel(selId, customId, value) {
+  const sel = $(selId), known = Array.from(sel.options).some(o => o.value === value && o.value !== '__custom');
+  sel.value = known ? value : '__custom';
+  $(customId).value = known ? '' : value;
+  $(customId).classList.toggle('hidden', known);
+}
+function getModel(selId, customId) { return $(selId).value === '__custom' ? $(customId).value.trim() : $(selId).value; }
+function fillForm(d) {
+  setModel('execSel', 'execCustom', d.exec_model); setModel('reviewSel', 'reviewCustom', d.review_model);
+  $('maxTasks').value = d.max_tasks; $('maxRounds').value = d.max_rounds;
+  $('allowMig').value = d.allow_migrations === true ? 'on' : d.allow_migrations === false ? 'off' : (d.allow_migrations || 'off');
+  $('dryRun').checked = !!d.dry_run;
+  $('autoDecide').value = d.auto_decide || 'off'; S.lastAuto = $('autoDecide').value; S.lastMig = $('allowMig').value;
+  fillCritical(d.critical_model || '');
+  $('stepTimeout').value = d.step_timeout_min ?? 180; $('maxWait').value = d.max_wait_hours ?? 6; $('maxAuto').value = d.max_auto_decisions ?? 5;
+  $('autoTasks').value = d.max_tasks || 1; $('aExec').value = d.auto_exec_model || 'opus'; $('aReview').value = d.auto_review_mode || 'sensitive';
+  $('aReviewer').value = d.auto_review_model || 'opus'; $('aNonCrit').value = d.auto_non_critical_model || 'opus'; $('aCrit').value = d.auto_critical_model || 'opus';
+  $('aEsc').checked = d.auto_escalate !== false; $('aRounds').value = d.auto_max_rounds || 2;
+  $('aAcross').checked = !!d.auto_resume_across_tasks;
+  updatePreview();
+}
+function fillCritical(value) {
+  const sel = $('critSel'), m = S.models || { fable_ids: [], critical_default: '' };
+  sel.innerHTML = '';
+  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  add('', 'افتراضي السكربت: ' + (m.critical_default || '—') + ' (models-probe.json)');
+  (m.fable_ids || []).forEach(v => add(v, v));
+  add('__custom', 'مخصص…');
+  const known = Array.from(sel.options).some(o => o.value === value && o.value !== '__custom');
+  sel.value = known ? value : '__custom'; $('critCustom').value = known ? '' : value;
+  $('critCustom').classList.toggle('hidden', known);
+}
+function critModel() { return $('critSel').value === '__custom' ? $('critCustom').value.trim() : $('critSel').value; }
+function effectiveCrit() { return critModel() || (S.models && S.models.critical_default) || ''; }
+function readForm() {
+  const n = (id, dflt) => { const v = parseInt($(id).value, 10); return Number.isFinite(v) ? v : dflt; };
+  return { exec_model: getModel('execSel', 'execCustom'), review_model: getModel('reviewSel', 'reviewCustom'),
+           max_tasks: n('maxTasks', 0), max_rounds: n('maxRounds', 0),
+           allow_migrations: $('allowMig').value, dry_run: $('dryRun').checked,
+           auto_decide: $('autoDecide').value, critical_model: critModel(),
+           step_timeout_min: n('stepTimeout', 180), max_wait_hours: n('maxWait', 6), max_auto_decisions: n('maxAuto', 5),
+           autonomous: false, auto_exec_model: $('aExec').value, auto_review_mode: $('aReview').value, auto_review_model: $('aReviewer').value,
+           auto_non_critical_model: $('aNonCrit').value, auto_critical_model: $('aCrit').value, auto_escalate: $('aEsc').checked,
+           auto_max_rounds: n('aRounds', 2), auto_resume_across_tasks: $('aAcross').checked };
+}
+function readAuto() { const f = readForm(); const t = parseInt($('autoTasks').value, 10); return { ...f, autonomous: true, max_tasks: Number.isFinite(t) ? t : 0 }; }
+function commandOfAuto(f) {
+  return 'bash .claude/handoff-loop.sh --autonomous --max-tasks ' + f.max_tasks + ' --exec-model ' + f.auto_exec_model + ' --review ' + f.auto_review_mode +
+         ' --review-model ' + f.auto_review_model + ' --non-critical-model ' + f.auto_non_critical_model + ' --critical-model ' + f.auto_critical_model +
+         ' --escalate-exec ' + (f.auto_escalate ? 'on' : 'off') + ' --max-rounds ' + f.auto_max_rounds +
+         ((S.features || {}).resume_across_tasks ? ' --resume-across-tasks ' + (f.auto_resume_across_tasks ? 'on' : 'off') : '') + (f.dry_run ? ' --dry-run' : '');
+}
+// v4-fix3: the autonomous setting in one line under the button
+function autoLineOf(f) {
+  const M = { opus: 'Opus', sonnet: 'Sonnet', fable: 'Fable' }, m = x => M[x] || x;
+  const rev = { sensitive: 'مراجع ' + m(f.auto_review_model) + ' مستقل للحساسة وحدها (جلسة جديدة)', on: 'مراجع ' + m(f.auto_review_model) + ' لكل مهمة', off: 'بلا مراجع' }[f.auto_review_mode] || f.auto_review_mode;
+  return 'المنفّذ ' + m(f.auto_exec_model) + ': جلسة واحدة متصلة لكل مهمة تنفّذ وتغلق غير الحساسة · ' + rev +
+         ' · المفوَّض ' + m(f.auto_non_critical_model) + ' / الحرج ومحكّم الهجرات ' + m(f.auto_critical_model) +
+         ' · التصعيد ' + (f.auto_escalate ? m(f.auto_exec_model) + ' ⇒ Fable ×2' : 'مطفأ') + ' · ' + f.auto_max_rounds + ' جولات' +
+         ((S.features || {}).resume_across_tasks ? ' · الاستئناف عبر المهام ' + (f.auto_resume_across_tasks ? 'مفعَّل' : 'مطفأ') : '');
+}
+function commandOf(f) {
+  const F = S.features || {};
+  let c = 'bash .claude/handoff-loop.sh --exec-model ' + (f.exec_model || '?') + ' --review-model ' + (f.review_model || '?') +
+          ' --max-tasks ' + f.max_tasks + ' --max-rounds ' + f.max_rounds;
+  if (F.migrations_modes) c += ' --allow-migrations ' + f.allow_migrations; else if (f.allow_migrations === 'on') c += ' --allow-migrations';
+  if (F.auto_decide) c += ' --auto-decide ' + f.auto_decide;
+  if (F.critical_model && f.critical_model) c += ' --critical-model ' + f.critical_model;
+  if (F.step_timeout) c += ' --step-timeout-min ' + f.step_timeout_min;
+  if (F.max_wait) c += ' --max-wait-hours ' + f.max_wait_hours;
+  if (F.max_auto_decisions) c += ' --max-auto-decisions ' + f.max_auto_decisions;
+  return c + (f.dry_run ? ' --dry-run' : '');
+}
+function fableValid(model) { const c = S.models && S.models.checks && S.models.checks[model]; return !!(c && c.valid); }
+function updateFableUi() {
+  const m = effectiveCrit(), c = S.models && S.models.checks ? S.models.checks[m] : null;
+  const ok = fableValid(m);
+  const optAll = $('autoDecide').querySelector('option[value="all"]');
+  optAll.disabled = !ok;
+  $('autoAllNote').textContent = ok ? '' : 'وضع all معطّل حتى ينجح «فحص توفر Fable» للمعرّف ' + (m || '؟') + '.';
+  if (!c) $('fableState').innerHTML = 'لم يُفحص <span class="mono" dir="ltr">' + esc(m || '—') + '</span> بعد. الفحص يرسل «ok» واحدة (يستهلك قدراً صغيراً).';
+  else $('fableState').innerHTML = (c.ok ? (c.valid ? '<span class="text-emerald-400">✓ متاح</span>' : '<span class="text-amber-300">✓ نجح لكن مضى عليه أكثر من 24 ساعة — أعد الفحص</span>')
+      : '<span class="text-red-300">✗ فشل: ' + esc(c.error || '') + '</span>') +
+      ' · الفعلي <span class="mono" dir="ltr">' + esc(c.actual_model || '—') + '</span> · الحساب <span class="mono" dir="ltr">' + esc(c.account || '—') + '</span> · ' + esc(fmtTime(c.at));
+}
+function updatePreview() {
+  $('execCustom').classList.toggle('hidden', $('execSel').value !== '__custom');
+  $('reviewCustom').classList.toggle('hidden', $('reviewSel').value !== '__custom');
+  $('critCustom').classList.toggle('hidden', $('critSel').value !== '__custom');
+  updateFableUi();
+  $('cmdPreview').textContent = '$ ' + commandOf(readForm());
+  $('autoCmd').textContent = '$ ' + commandOfAuto(readAuto());
+  $('autoLine').textContent = autoLineOf(readAuto());
+  $('aOffWarn').classList.toggle('hidden', $('aReview').value !== 'off');
+}
+['autoTasks', 'aExec', 'aReview', 'aReviewer', 'aNonCrit', 'aCrit', 'aEsc', 'aRounds', 'aAcross'].forEach(id => {
+  $(id).addEventListener('input', updatePreview); $(id).addEventListener('change', updatePreview);
+});
+['execSel', 'reviewSel', 'execCustom', 'reviewCustom', 'maxTasks', 'maxRounds', 'dryRun', 'critSel', 'critCustom', 'stepTimeout', 'maxWait', 'maxAuto'].forEach(id => {
+  $(id).addEventListener('input', updatePreview); $(id).addEventListener('change', updatePreview);
+});
+$('autoDecide').addEventListener('change', () => {
+  const v = $('autoDecide').value;
+  if (v === 'all' && !confirm('تفويض كل قرارات OWNER-DECISION؟\n\n' +
+      '• غير الحرجة يحسمها Opus (' + 'opus' + ') في جلسة قراءة فقط.\n' +
+      '• الحرجة (أمن، مصادقة، صلاحيات، محافظ ودفع، tenant/schema، العقود…) يحسمها ' + (effectiveCrit() || 'Fable') + '، بعد التحقق أن النموذج الفعلي Fable.\n' +
+      '• يُطبَّق القرار المعتمد (APPROVE) تلقائياً على HANDOFF.md ويُسجَّل في decisions.jsonl، حتى سقف ' + $('maxAuto').value + ' قرارات.\n' +
+      '• لا يُفوَّض أبداً: الهجرات وP-5، الميزانيات والنداءات الحية، خفض خط الأساس أو حذف/تخطي اختبار، توسيع النطاق، git push/merge.\n' +
+      '• REJECT وESCALATE تتوقف للمالك.')) { $('autoDecide').value = S.lastAuto || 'off'; }
+  S.lastAuto = $('autoDecide').value; updatePreview();
+});
+$('allowMig').addEventListener('change', () => {
+  if ($('allowMig').value === 'on' && !confirm('سياسة الهجرات on؟\n\n' +
+      'كل ملف هجرة يجتاز الفلتر (عمليات آمنة فقط وsqlmigrate بلا DROP/TRUNCATE/DELETE/RENAME/تغيير نوع) يُطبَّق في خطوة منفّذ ثانية بلا موافقتك اليدوية على P-5، حتى إن لم تعلنه المواصفة.\n' +
+      'RunPython وRunSQL تتوقفان لك دائماً.\n\nالبديل الأضيق: spec (ما أعلنته المواصفة فقط).')) { $('allowMig').value = S.lastMig || 'off'; }
+  S.lastMig = $('allowMig').value; updatePreview();
+});
+$('btnFableCheck').onclick = async () => {
+  const m = effectiveCrit();
+  if (!m) return toast('لا يوجد معرّف نموذج حرج', 'err');
+  if (!confirm('فحص توفر ' + m + '؟\nيرسل «ok» واحدة على الحساب النشط (يستهلك قدراً صغيراً، حتى 60ث).')) return;
+  $('btnFableCheck').disabled = true; $('fableState').textContent = 'جارٍ الفحص… (حتى 60ث)';
+  try {
+    const r = await api('POST', '/api/models/fable-check', { model: m });
+    toast(r.ok ? '✓ ' + m + ' متاح (الفعلي ' + r.actual_model + ')' : '✗ فشل الفحص: ' + (r.error || ''), r.ok ? 'ok' : 'err');
+  } catch (e) { toast(e.message, 'err'); }
+  $('btnFableCheck').disabled = false;
+  await loadModels(); updatePreview();
+};
+async function loadModels() { try { S.models = await api('GET', '/api/models'); } catch (e) { /* يبقى الافتراضي */ } }
+function applyFeatures(F) {
+  S.features = F || {};
+  document.querySelectorAll('[data-feat]').forEach(el => {
+    const on = !!S.features[el.dataset.feat];
+    if (el.tagName === 'OPTION') { el.hidden = !on; el.disabled = !on; } else el.classList.toggle('hidden', !on);
+  });
+  const missing = ['migrations_modes', 'auto_decide', 'critical_model', 'step_timeout', 'max_wait', 'max_auto_decisions'].filter(k => !S.features[k]);
+  $('featNote').textContent = S.features.help_ok && missing.length ? 'أُخفيت خيارات لا يُظهرها ‎--help لهذا السكربت: ' + missing.join('، ') : '';
+  $('featNote').classList.toggle('hidden', !$('featNote').textContent);
+  $('manualBox').open = !S.features.autonomous;      // v4: the manual v3.2 form stays open for an older script
+  updatePreview();
+}
+
+// ── الحالة ───────────────────────────────────────────────────────────────────
+const STATUS_STYLE = {
+  READY_FOR_CODE: 'bg-sky-900 text-sky-100', READY_FOR_REVIEW: 'bg-violet-900 text-violet-100', NEEDS_FIX: 'bg-amber-800 text-amber-50',
+  IDLE: 'bg-slate-700 text-slate-200', BLOCKED: 'bg-red-800 text-red-50', UNKNOWN: 'bg-slate-800 text-slate-400' };
+async function refreshStatus() {
+  const id = S.current;
+  if (!id) return;
+  let st;
+  try { st = await api('GET', '/api/projects/' + id + '/status'); }
+  catch (e) { setConn(false); return; }
+  setConn(true);
+  if (id !== S.current) return;
+  S.status = st;
+  const fkey = JSON.stringify(st.features || {});
+  if (fkey !== S.fkey) { S.fkey = fkey; applyFeatures(st.features); }
+  const warn = [];
+  if (!st.exists.path) warn.push('مجلد المشروع غير موجود');
+  else { if (!st.exists.handoff) warn.push('لا يوجد HANDOFF.md'); if (!st.exists.script) warn.push('لا يوجد ‎.claude/handoff-loop.sh'); }
+  if (st.exists.script && !st.claude_on_path) warn.push('claude غير موجود على PATH');
+  $('projWarn').textContent = warn.join(' · '); $('projWarn').classList.toggle('hidden', !warn.length);
+
+  const h = st.handoff;
+  if (h && !h.error) {
+    $('taskTitle').textContent = h.title || '—';
+    $('taskMeta').innerHTML = h.meta.map(m => '<div dir="auto">' + mdInline(m) + '</div>').join('') +
+      '<div class="text-slate-500">آخر تعديل للملف: <span class="mono" dir="ltr">' + esc(h.mtime_text) + '</span></div>';
+    const eff = h.effective;
+    $('statusBadge').textContent = eff; $('statusBadge').className = 'mono text-sm font-bold px-3 py-1 rounded-full ' + (STATUS_STYLE[eff] || STATUS_STYLE.UNKNOWN);
+    $('roundBadge').textContent = 'الجولة ' + h.round; $('roundBadge').classList.toggle('hidden', h.round === null);
+    $('rawStatus').textContent = 'STATUS: ' + (h.status || '?'); $('rawStatus').classList.toggle('hidden', eff === h.status);
+    const rows = [];
+    const add = (lines, label, cls) => lines.forEach(l => rows.push('<div class="text-sm rounded-lg border px-3 py-2 ' + cls + '" dir="auto"><b class="mono" dir="ltr">' + label + '</b> — ' + mdInline(l) + '</div>'));
+    add(h.flags.blocked, 'BLOCKED · §3', 'bg-red-950 border-red-800 text-red-100');
+    add(h.flags.stop_point, 'STOP-POINT · §3', 'bg-amber-950 border-amber-800 text-amber-100');
+    add(h.flags.owner_decision, 'OWNER-DECISION · §4', 'bg-amber-950 border-amber-800 text-amber-100');
+    $('flagBox').innerHTML = rows.join(''); $('flagBox').classList.toggle('hidden', !rows.length);
+    if (S.tab === 'handoff' && S.handoffShown !== null && h.mtime !== S.handoffShown) loadHandoff(true);
+    S.handoffMtime = h.mtime;
+  } else {
+    $('taskTitle').textContent = h && h.error ? ('تعذّرت القراءة: ' + h.error) : 'لا يوجد HANDOFF.md';
+    $('taskMeta').innerHTML = ''; $('statusBadge').textContent = '—'; $('statusBadge').className = 'mono text-sm font-bold px-3 py-1 rounded-full ' + STATUS_STYLE.UNKNOWN;
+    $('roundBadge').classList.add('hidden'); $('rawStatus').classList.add('hidden'); $('flagBox').classList.add('hidden');
+  }
+
+  const L = st.loop;
+  if (L) {
+    $('loopState').innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span><span class="text-emerald-300 font-semibold">الحلقة شغّالة</span>' +
+      '<span class="text-slate-400">PID <span class="mono text-slate-200" dir="ltr">' + L.pid + '</span> · منذ <span class="text-slate-200">' + fmtDuration(L.uptime_seconds) + '</span></span>';
+    $('loopState').title = 'بدأت ' + L.started_at + '\n' + L.args.join(' ');
+  } else {
+    $('loopState').innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-slate-600"></span><span class="text-slate-400">لا توجد حلقة شغّالة</span>';
+    $('loopState').title = '';
+  }
+  const ll = st.last_loop ? st.last_loop.last_lines : [];
+  const lastLine = ll.slice().reverse().find(l => l.includes('STOP:')) || ll[ll.length - 1] || '';
+  $('lastLoop').textContent = lastLine; $('lastLoop').classList.toggle('hidden', !lastLine);
+  $('lastLoop').className = 'text-xs mono ' + (lastLine.includes('STOP:') && !L ? 'text-red-300' : 'text-slate-500') + (lastLine ? '' : ' hidden');
+  $('stopBadge').classList.toggle('hidden', !st.stop_file);
+  $('btnStart').disabled = !!L || !st.exists.script || !st.exists.handoff || st.stop_file;
+  $('btnStart').title = L ? 'توجد حلقة شغّالة' : st.stop_file ? 'احذف STOP_LOOP أولاً' : '';
+  $('btnAuto').disabled = $('btnStart').disabled; $('btnAuto').title = $('btnStart').title;      // v4
+  $('btnSoftStop').disabled = st.stop_file || !st.exists.path;
+
+  const running = !!L;
+  if (running !== S.wasRunning) {
+    const first = S.wasRunning === null;
+    S.wasRunning = running;
+    if (running) startActivity(); else { stopActivity(); pollActivity(); }
+    if (!first && !running) { loadDecisions(); refreshDecisionCard(true); }
+  }
+  const mt = h && !h.error ? h.mtime : null;
+  if (!running && mt !== S.dcMtime) { S.dcMtime = mt; refreshDecisionCard(false); }
+  if (running && !$('decisionCard').classList.contains('hidden')) $('decisionCard').classList.add('hidden');
+}
+
+// ── شريط النشاط الحي ─────────────────────────────────────────────────────────
+function startActivity() { stopActivity(); pollActivity(); S.actTimer = setInterval(pollActivity, 5000); }
+function stopActivity() { if (S.actTimer) { clearInterval(S.actTimer); S.actTimer = null; } }
+async function pollActivity() {
+  const id = S.current; if (!id || S.actBusy) return;          // طلب واحد في كل مرة
+  S.actBusy = true;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch('/api/projects/' + id + '/activity', { headers: { 'X-Claude-Hub': '1' }, signal: ctl.signal });
+    const d = await r.json();
+    if (id === S.current && r.ok) { S.act = d; renderActivity(); }
+  } catch (e) { /* يُعاد في الدورة التالية */ }
+  clearTimeout(t); S.actBusy = false;
+}
+const PHASE_AR = { init: 'تهيئة', run: 'تشغيل', waiting: 'انتظار حساب', 'waiting-regression': 'انتظار الانحدار', arbitrate: 'تحكيم', migrate: 'هجرة P-5', stopped: 'متوقفة', error: 'خطأ',
+                   'waiting-power': 'انتظار الشاحن', preflight: 'فحص الإقلاع', delegate: 'قرار مفوَّض', 'migration-arbiter': 'محكّم الهجرات', 'db-backup': 'نسخ القاعدة', idfix: 'إصلاح معرّف', statusfix: 'إصلاح STATUS' };
+function renderActivity() {
+  const d = S.act; if (!d) return;
+  const st = d.state || {}, chips = [];
+  const chip = (cls, html, title) => chips.push('<span class="chip ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + html + '</span>');
+  const running = !!d.loop;
+  // v3: «متوقفة» فقط إن كان ended غير فارغ أو pid غير حيّ؛ وسبب التوقف فقط إن طابق run_id التشغيل المعروض (أحدث سجل حلقة).
+  const stoppedNow = !!st.ended || !st.pid_alive;
+  const sameRun = !!st.run_id && (!d.latest_run || st.run_id === d.latest_run);
+  const phase = stoppedNow && !running ? 'stopped' : (st.phase === 'stopped' ? 'run' : st.phase);
+  if (st.task_slug) chip('', 'المهمة <b dir="ltr">' + esc(st.task_slug) + '</b>', st.task || '');
+  if (st.step) chip('', 'الخطوة <b dir="ltr">' + esc(st.step) + '</b>');
+  if (phase) chip(phase === 'stopped' ? '' : (phase === 'waiting' || phase === 'waiting-regression') ? 'yellow' : 'green', 'المرحلة <b>' + esc(PHASE_AR[phase] || phase) + '</b>');
+  if (st.account) chip('', 'الحساب <b dir="ltr">' + esc(st.account) + '</b>');
+  if (st.model) chip('', 'النموذج <b dir="ltr">' + esc(st.model) + '</b>');
+  if (phase === 'waiting-regression' && st.regression) {
+    const rg = st.regression;
+    chip('yellow', '⏳ بانتظار اكتمال الانحدار: <b dir="ltr">' + esc(rg.done_commands ?? 0) + '/' + esc(rg.expected_commands ?? '؟') + '</b>' +
+         (rg.role ? ' · <span dir="ltr">' + esc(rg.role) + '</span>' : ''), (rg.outdir || '') + (rg.pid ? ' · PID ' + rg.pid : '') + (rg.last_line ? '\n' + rg.last_line : ''));
+  }
+  if (st.decision_id) chip('yellow', 'تحكيم <b dir="ltr">' + esc(st.decision_id) + '</b>' + (st.decision_class ? ' · ' + esc(st.decision_class) : ''));
+  if (running && st.cooldown_until && (st.cooldown_seconds || 0) > 0)
+    chip('yellow', '⏳ استراحة حتى <b dir="ltr">' + esc(st.cooldown_hhmm || '') + '</b> · <span data-until="' + esc(st.cooldown_until) + '"></span>');
+  if (d.claude) chip('blue', '● claude <b dir="ltr">PID ' + d.claude.pid + '</b> · CPU <b dir="ltr">' + d.claude.cpu_percent + '%</b> · منذ <b>' + fmtDuration(d.claude.uptime_seconds) + '</b>' +
+                     (d.claude.rss_mb ? ' · <span dir="ltr">' + d.claude.rss_mb + ' MB</span>' : ''), 'حالة العملية: ' + d.claude.state + ' · CPU التراكمي ' + d.claude.cpu_seconds + 'ث');
+  else if (running) chip('', 'لا توجد عملية claude الآن');
+  if (d.python_tests && d.python_tests.count > 0) chip('green', '🧪 اختبارات Python تعمل الآن <b dir="ltr">(' + d.python_tests.count + ' python.exe)</b>', 'tasklist.exe · كاش 10ث');
+  if (d.git) chip(d.git.count ? 'yellow' : '', '✎ قيد التعديل <b dir="ltr">' + d.git.count + '</b>', 'git.exe --no-optional-locks status -s · كاش 10ث');
+  if (!running && stoppedNow && sameRun && st.stop_reason) chip('red', 'سبب التوقف: <b dir="ltr" style="unicode-bidi:plaintext">' + esc(st.stop_reason.slice(0, 220)) + '</b>', st.stop_reason);
+  const errs = Object.entries(d.errors || {});
+  if (errs.length) chip('', '⚠ بيانات جزئية: ' + errs.map(([k, v]) => esc(k) + ' (' + esc(String(v).slice(0, 40)) + ')').join('، '));
+  if (d.busy) chip('', '…');
+  $('actChips').innerHTML = chips.join('');
+  const files = d.git && d.git.files ? d.git.files : [];
+  $('actGit').innerHTML = files.map(f => '<div><span class="text-amber-300">' + esc(f.code) + '</span> ' + esc(f.path) + '</div>').join('');
+  $('actGitBox').classList.toggle('hidden', !files.length);
+  $('activityBar').classList.toggle('hidden', !chips.length);
+  renderProgress(d.progress);
+  tickCountdowns();
+}
+function renderProgress(p) {
+  const box = $('progressBox');
+  if (!p) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if (!p.available) {
+    box.innerHTML = '<p class="text-xs text-slate-500" dir="auto">تقدّم البنود غير متاح: ' + esc(p.reason || '—') + '</p>';
+    return;
+  }
+  const done = p.items_done || 0, total = p.items_total || 0, pct = total ? Math.round(100 * done / total) : 0;
+  const items = (p.items || []).map(it =>
+    '<li class="flex items-start gap-2">' +
+      (it.done ? '<span class="text-emerald-400 font-bold" title="مكتمل">✓</span>' : '<span class="text-slate-500" title="متبقٍّ">○</span>') +
+      (it.id ? '<span class="mono text-xs text-slate-400 pt-0.5" dir="ltr">' + esc(it.id) + '</span>' : '') +
+      '<span class="mdi ' + (it.done ? 'text-slate-400' : 'text-slate-200') + '" dir="auto">' + mdInline(it.text || '') + '</span></li>').join('');
+  box.innerHTML = '<div class="card px-4 py-3 space-y-2">' +
+    '<div class="flex flex-wrap items-baseline gap-2"><span class="text-xs text-slate-500">تقدّم بنود المهمة الحالية</span>' +
+      '<span class="font-semibold text-slate-50 mdi" dir="auto">المهمة ' + esc(p.task_number) + ' — ' + mdInline(p.task_title || '') + '</span></div>' +
+    '<div class="flex items-center gap-3"><div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">' +
+      '<div class="h-full rounded-full" style="width:' + pct + '%; background:#10b981"></div></div>' +
+      '<span class="text-sm text-slate-300 whitespace-nowrap">' + done + ' / ' + total + ' بنود · المهمة ' + esc(p.task_number) + ' من ' + esc(p.tasks_total) + '</span></div>' +
+    (items ? '<ul class="space-y-1 text-sm">' + items + '</ul>' : '<p class="text-xs text-slate-500">لا بنود في قسم هذه المهمة.</p>') +
+    '</div>';
+}
+function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString('ar', { hour12: false }); }
+function tickCountdowns() {
+  document.querySelectorAll('[data-until]').forEach(el => {
+    const left = Math.max(0, Math.round((new Date(el.dataset.until) - Date.now()) / 1000));
+    el.textContent = left > 0 ? 'بقي ' + fmtDuration(left) : 'انتهت';
+  });
+}
+setInterval(tickCountdowns, 1000);
+
+// ── بطاقة حسم القرار ─────────────────────────────────────────────────────────
+async function refreshDecisionCard(force) {
+  const id = S.current; if (!id || S.dcBusy) return;
+  S.dcBusy = true;
+  try {
+    const d = await api('GET', '/api/projects/' + id + '/decision');
+    if (id !== S.current) return;
+    S.dc = d;
+    const sig = JSON.stringify([d.show, d.items.map(i => [i.kind, i.id, i.line, i.text]), d.suggestion, d.stop_reason]);
+    if (sig !== S.dcSig || force) { S.dcSig = sig; renderDecisionCard(); }
+  } catch (e) { /* تبقى البطاقة كما هي */ }
+  S.dcBusy = false;
+}
+function dcCurrent() { const d = S.dc; if (!d || !d.items.length) return null; return d.items[Math.min(+$('dcItem').value || 0, d.items.length - 1)]; }
+function renderDecisionCard() {
+  const d = S.dc, card = $('decisionCard');
+  if (!d || !d.show) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const sel = $('dcItem'), keep = sel.value;
+  sel.innerHTML = d.items.map((it, i) => '<option value="' + i + '">' + esc(it.kind + (it.id ? ' ' + it.id : '') + ' · §' + it.section + ' · سطر ' + it.line) + '</option>').join('');
+  if (keep && +keep < d.items.length) sel.value = keep;
+  sel.classList.toggle('hidden', d.items.length < 2);
+  $('dcStop').textContent = d.stop_reason || '';
+  if (d.arbiter) { $('dcArbiter').innerHTML = '<b>تعليل المحكّم</b> — <span class="mono" dir="ltr">' + esc(d.arbiter.verdict) + '</span> لـ <span class="mono" dir="ltr">' + esc(d.arbiter.id) + '</span>: ' + mdInline(d.arbiter.why); }
+  $('dcArbiter').classList.toggle('hidden', !d.arbiter);
+  if (d.migration) {
+    const m = d.migration, rows = [];
+    rows.push('<b>تقرير فلتر الهجرات</b> <span class="mono text-xs" dir="ltr">' + esc(m.file) + '</span>');
+    if (m.error) rows.push(esc(m.error));
+    if ('allowed' in m) rows.push('السماح: <b class="mono" dir="ltr">' + esc(String(m.allowed)) + '</b>' + (m.mode ? ' · الوضع <span class="mono" dir="ltr">' + esc(m.mode) + '</span>' : ''));
+    if (m.files) rows.push('الملفات: <span class="mono" dir="ltr">' + esc((Array.isArray(m.files) ? m.files.map(f => typeof f === 'string' ? f : (f.path || f.file || JSON.stringify(f))) : [JSON.stringify(m.files)]).join(' · ')) + '</span>');
+    if (m.reasons && (m.reasons.length || typeof m.reasons === 'string')) rows.push('الأسباب: <span dir="auto">' + esc(Array.isArray(m.reasons) ? m.reasons.join(' | ') : String(m.reasons)) + '</span>');
+    $('dcMig').innerHTML = rows.map(r => '<div>' + r + '</div>').join('');
+  }
+  $('dcMig').classList.toggle('hidden', !d.migration);
+  const errs = Object.entries(d.errors || {});
+  $('dcErrors').textContent = errs.length ? 'handoff_tool: ' + errs.map(([k, v]) => k + ': ' + v).join(' · ') : '';
+  $('dcErrors').classList.toggle('hidden', !errs.length);
+  $('dcResumeCmd').textContent = 'الاستئناف: $ ' + commandOf(d.resume_settings);
+  renderDcItem();
+}
+function renderDcItem() {
+  const it = dcCurrent(), d = S.dc; if (!it) return;
+  $('dcKind').textContent = it.kind + ' · §' + it.section;
+  $('dcKind').className = 'mk ' + (it.kind === 'BLOCKED' ? 'mk-red' : 'mk-yellow');
+  $('dcText').innerHTML = mdRender(it.full_text || it.text);
+  renderP5(it);
+  $('dcId').value = it.id || ''; $('dcId').readOnly = !!it.id;
+  $('dcId').classList.toggle('opacity-70', !!it.id);
+  $('dcIdReq').textContent = it.id ? '(مستخرج عبر handoff_tool.py markers)' : '* إلزامي: العلامة بلا معرّف — اكتب معرّفاً مثل B-8.1';
+  const sel = $('dcStatus');
+  const sug = it.kind === 'OWNER-DECISION' && d.suggestion && !d.suggestion.error ? d.suggestion : null;
+  sel.innerHTML = '<option value="">— اختر الحالة —</option>' + d.statuses.map(v => '<option value="' + v + '">' + v + (sug && sug.status === v ? '  (مقترح)' : '') + '</option>').join('');
+  if (!S.dcStatusTouched) sel.value = sug ? sug.status : '';
+  if (sug) $('dcBasis').textContent = 'before_tag_exists=' + sug.before_tag_exists + ' · since_before=' + sug.commits_since_before + ' · since_base=' + sug.commits_since_base;
+  else if (it.kind === 'OWNER-DECISION' && d.suggestion && d.suggestion.error) $('dcBasis').textContent = 'لا اقتراح (next-status: ' + d.suggestion.error.slice(0, 120) + ') — اختر يدوياً';
+  else $('dcBasis').textContent = 'لا اقتراح تلقائي في ' + it.kind + ' — اختر يدوياً';
+}
+$('dcItem').onchange = () => { S.dcStatusTouched = false; renderDcItem(); };
+$('dcStatus').onchange = () => { S.dcStatusTouched = true; };
+async function applyDecision(resume) {
+  const it = dcCurrent(); if (!it) return;
+  const id = $('dcId').value.trim(), text = $('dcReply').value, status = $('dcStatus').value;
+  if (!/^[A-Z]+-[0-9]+(\.[0-9]+)?$/.test(id)) return toast('المعرّف إلزامي وبالشكل E-8.1', 'err');
+  if (!text.trim()) return toast('اكتب رد المالك', 'err');
+  if (!status) return toast('اختر الحالة التالية', 'err');
+  const q = 'اعتماد القرار ' + id + ' (' + it.kind + ')؟\n\nSTATUS ⇒ ' + status + '\n\nالرد يُسجَّل حرفياً.' +
+            (resume ? '\n\nثم تُستأنف الحلقة بالإعدادات المحفوظة:\n' + commandOf(S.dc.resume_settings) : '');
+  if (!confirm(q)) return;
+  $('dcApply').disabled = $('dcApplyResume').disabled = true; $('dcMsg').textContent = 'جارٍ التطبيق…';
+  try {
+    const r = await api('POST', '/api/projects/' + S.current + '/decision', { line: it.line, kind: it.kind, id, text, status, resume });
+    $('dcReply').value = ''; S.dcStatusTouched = false;
+    $('dcMsg').textContent = '✓ سُجّل ' + r.applied.key + ' ⇒ ' + r.applied.status;
+    toast('✓ اعتُمد القرار ' + id + ' ⇒ ' + r.applied.status + ' · نسخة احتياطية: ' + r.backup.split('/').pop(), 'ok');
+    if (resume) { if (r.resumed) toast(r.loop.running ? 'استؤنفت الحلقة · PID ' + r.loop.pid : 'انتهت الحلقة فوراً برمز ' + r.loop.exit_code, r.loop.running ? 'ok' : 'warn'); else toast(r.resume_skipped || 'لم تُستأنف الحلقة', 'warn'); }
+  } catch (e) { $('dcMsg').textContent = ''; toast(e.message, 'err'); }
+  $('dcApply').disabled = $('dcApplyResume').disabled = false;
+  S.dcMtime = null; await refreshStatus(); refreshDecisionCard(true); loadDecisions();
+  if (resume) { await loadLogList(); $('logSel').value = 'latest'; openStream('latest'); }
+}
+$('dcApply').onclick = () => applyDecision(false);
+$('dcApplyResume').onclick = () => applyDecision(true);
+
+// ── سجل القرارات التلقائية ───────────────────────────────────────────────────
+async function loadDecisions() {
+  const id = S.current; if (!id) return;
+  let d; try { d = await api('GET', '/api/projects/' + id + '/decisions'); } catch (e) { return; }
+  if (id !== S.current) return;
+  S.decs = d;
+  const n = d.last_run_auto;
+  $('decBadge').textContent = '🤖 ' + n + ' قرار حُسم تلقائياً في آخر دفعة';
+  $('decBadge').classList.toggle('hidden', !(n > 0 && !d.running));
+  $('decTabCount').textContent = d.decisions.length; $('decTabCount').classList.toggle('hidden', !d.decisions.length);
+  $('decInfo').textContent = d.decisions.length + ' قرار' + (d.bad_lines ? ' · ' + d.bad_lines + ' سطر غير صالح' : '') + (d.last_run ? ' · آخر دفعة ' + d.last_run : '');
+  const ss = $('sumSel'), keep = ss.value;
+  ss.innerHTML = d.summaries.map(r => '<option value="' + r + '">' + r + '_summary.md' + (r === d.last_run ? '  (آخر دفعة)' : '') + '</option>').join('');
+  if (keep && d.summaries.includes(keep)) ss.value = keep;
+  $('btnSum').disabled = !d.summaries.length;
+  $('decList').innerHTML = d.decisions.length ? d.decisions.map(decCard).join('') : '<p class="text-slate-500 text-sm">لا توجد قرارات مسجلة بعد في decisions.jsonl.</p>';
+}
+function decCard(r) {
+  const owner = r.by === 'owner';
+  const ev = (r.evidence || []).map(x => '<code>' + esc((x.file || '') + (x.loc ? ':' + x.loc : '')) + '</code>').join(' · ');
+  const field = (label, html) => html ? '<div><span class="lbl">' + label + ':</span> ' + html + '</div>' : '';
+  return '<div class="mdi rounded-lg border ' + (owner ? 'border-emerald-700 bg-emerald-950/40' : 'border-slate-800 bg-slate-950') + ' px-4 py-3 text-sm space-y-1" dir="auto">' +
+    '<div class="flex flex-wrap items-center gap-2">' +
+      (owner ? '<span class="chip green">قرار المالك</span>' : '<span class="chip blue">تلقائي · ' + esc(r.model_tag || '') + '</span>') +
+      '<b class="mono" dir="ltr">' + esc(r.id || '') + '</b><span class="text-slate-500 mono text-xs" dir="ltr">' + esc(r.spec || '') + '</span>' +
+      (r.class ? '<span class="chip ' + (r.class === 'critical' ? 'red' : '') + '">' + esc(r.class) + '</span>' : '') +
+      '<span class="chip">⇒ <b class="mono" dir="ltr">' + esc(r.next_status || '') + '</b></span>' +
+      '<span class="text-xs text-slate-500 mr-auto">' + esc(fmtTime(r.ts)) + ' · <span class="mono" dir="ltr">' + esc(r.run_id || '') + '</span></span></div>' +
+    field('المهمة', esc((r.task_key || '').replace(/^#\s*/, ''))) +
+    field('النموذج', '<span class="mono" dir="ltr">' + esc(r.model || '') + '</span>' + (r.verdict ? ' · ' + esc(r.verdict) : '')) +
+    field('القرار', '<span style="white-space:pre-wrap">' + esc(r.decision_ar || '') + '</span>') +
+    field('المبرر', r.rationale_ar ? esc(r.rationale_ar) : '') +
+    field('الأدلة', ev) +
+    field('القيود', (r.constraints || []).map(esc).join(' · ')) + '</div>';
+}
+$('btnDecRefresh').onclick = loadDecisions;
+$('btnSum').onclick = async () => {
+  const run = $('sumSel').value; if (!run) return;
+  try { const d = await api('GET', '/api/projects/' + S.current + '/summary/' + run); $('sumView').innerHTML = mdRender(d.content); $('sumView').classList.remove('hidden'); }
+  catch (e) { toast(e.message, 'err'); }
+};
+$('decBadge').onclick = () => { document.querySelector('[data-tab="decisions"]').click(); };
+function setConn(ok) {
+  $('connDot').className = 'w-2 h-2 rounded-full ' + (ok ? 'bg-emerald-400' : 'bg-red-500');
+  $('connText').textContent = ok ? 'الخادم متصل · 127.0.0.1:4321' : 'انقطع الاتصال بالخادم';
+}
+
+// ── أزرار التحكم ─────────────────────────────────────────────────────────────
+$('btnStart').onclick = async () => {
+  const f = readForm();
+  if (!f.exec_model || !f.review_model) return toast('اكتب اسم النموذج المخصص', 'err');
+  if (f.max_tasks < 1 || f.max_rounds < 1) return toast('عدد المهام والجولات يجب أن يكون 1 على الأقل', 'err');
+  const p = S.projects.find(x => x.id === S.current);
+  let q = 'تشغيل الحلقة للمشروع «' + p.name + '»؟\n\n' + commandOf(f);
+  if (f.allow_migrations && !f.dry_run) q += '\n\nتنبيه: ‎--allow-migrations يتنازل عن موافقتك اليدوية على SQL الهجرات (P-5) في هذا التشغيل.';
+  if (!confirm(q)) return;
+  $('btnStart').disabled = true; $('ctlMsg').textContent = 'جارٍ الإطلاق…';
+  try {
+    const r = await api('POST', '/api/projects/' + S.current + '/loop/start', f);
+    const out = $('startOut');
+    if (r.running) { $('ctlMsg').textContent = 'بدأت الحلقة · PID ' + r.pid; out.classList.add('hidden'); toast('بدأت الحلقة (PID ' + r.pid + ')', 'ok'); }
+    else {
+      $('ctlMsg').textContent = 'انتهت العملية فوراً برمز ' + r.exit_code;
+      out.textContent = '$ ' + r.command + '\n' + (r.output || '(بلا مخرجات)'); out.classList.remove('hidden');
+      toast(r.exit_code === 0 ? 'انتهى التشغيل (رمز 0)' : 'توقفت الحلقة فوراً برمز ' + r.exit_code, r.exit_code === 0 ? 'info' : 'err');
+    }
+    await loadLogList(); $('logSel').value = 'latest'; openStream('latest');
+  } catch (e) { $('ctlMsg').textContent = ''; toast(e.message, 'err'); }
+  refreshStatus();
+};
+// ── v4: فحص الإقلاع والتشغيل التلقائي الكامل ─────────────────────────────────
+function renderPreflight(r) {
+  const box = $('pfBox'), rows = [];
+  if (r.error) rows.push('<div class="text-red-300">تعذّر الفحص: ' + esc(r.error) + '</div>');
+  (r.items || []).forEach(x => rows.push('<div dir="auto">' + (x.ok ? '<span class="text-emerald-400">✓</span>' : '<span class="text-red-400">✗</span>') +
+    ' <b>' + esc(String(x.n)) + '.</b> ' + esc(x.name) + ' — <span class="' + (x.ok ? 'text-slate-400' : 'text-red-200') + '">' + esc(x.detail) + '</span></div>'));
+  (r.warnings || []).forEach(w => rows.push('<div class="text-amber-300" dir="auto">⚠ ' + esc(w) + '</div>'));
+  if (r.seconds !== undefined) rows.push('<div class="text-xs text-slate-500">' + esc(String(r.seconds)) + ' ث · ' + (r.ok ? 'كل البنود سليمة' : 'بنود فاشلة: الحلقة لن تبدأ') + '</div>');
+  box.innerHTML = rows.join(''); box.classList.toggle('hidden', !rows.length);
+}
+async function runPreflight() {
+  $('autoMsg').textContent = 'جارٍ فحص الإقلاع… (حتى 5 دقائق)'; $('btnPreflight').disabled = $('btnAuto').disabled = true;
+  let r;
+  try { r = await api('POST', '/api/projects/' + S.current + '/preflight'); } catch (e) { r = { error: e.message }; }
+  renderPreflight(r); $('autoMsg').textContent = r.ok ? '✓ فحص الإقلاع سليم' : '✗ فحص الإقلاع فشل';
+  $('btnPreflight').disabled = false; refreshStatus();
+  return r;
+}
+$('btnPreflight').onclick = () => runPreflight();
+$('btnAuto').onclick = async () => {
+  const f = readAuto();
+  if (f.max_tasks < 1) return toast('عدد المهام يجب أن يكون 1 على الأقل', 'err');
+  const pf = await runPreflight();
+  if (!pf.ok) return toast('فحص الإقلاع فشل — صحّح البنود المعلَّمة ✗ أولاً', 'err');
+  const p = S.projects.find(x => x.id === S.current);
+  let q = 'تشغيل تلقائي كامل للمشروع «' + p.name + '» — ' + f.max_tasks + ' مهمة؟\n\n' + commandOfAuto(f) +
+          '\n\nلا توقف للمالك: كل قرار يُحسم آلياً أو يُرفض آلياً أو يُنتظر، والتوقف لقاطع الدائرة وحده.';
+  if (f.auto_review_mode === 'off') q += '\n\nبلا مراجعة مستقلة — كل المهام تدخل قائمة مراجعتك.';
+  if (!confirm(q)) return;
+  $('btnAuto').disabled = true; $('autoMsg').textContent = 'جارٍ الإطلاق…';
+  try {
+    const r = await api('POST', '/api/projects/' + S.current + '/loop/start', f);
+    if (r.running) { $('autoMsg').textContent = 'بدأ التشغيل التلقائي · PID ' + r.pid; toast('بدأ التشغيل التلقائي الكامل (PID ' + r.pid + ')', 'ok'); }
+    else { $('autoMsg').textContent = 'انتهت العملية فوراً برمز ' + r.exit_code; $('startOut').textContent = '$ ' + r.command + '\n' + (r.output || ''); $('startOut').classList.remove('hidden'); }
+    await loadLogList(); $('logSel').value = 'latest'; openStream('latest');
+  } catch (e) { $('autoMsg').textContent = ''; toast(e.message, 'err'); }
+  refreshStatus();
+};
+$('btnAutoSave').onclick = () => $('btnSaveDefaults').onclick();
+$('btnSoftStop2').onclick = () => $('btnSoftStop').onclick();
+async function loadMetrics() {
+  let d; try { d = await api('GET', '/api/metrics'); } catch (e) { $('metricsView').textContent = e.message; return; }
+  if (!d.groups.length) { $('metricsView').innerHTML = '<p class="text-slate-500">لا أرقام بعد — يكتبها كل تشغيل تلقائي (‎--autonomous‎) سطراً لكل مهمة.</p>'; return; }
+  $('metricsView').innerHTML = '<table><thead><tr><th>المنفّذ</th><th>وضع المراجعة</th><th>المهام</th><th>المقبولة</th><th>متوسط الدقائق</th><th>متوسط الجولات</th><th>نسبة المصعَّد</th></tr></thead><tbody>' +
+    d.groups.map(g => '<tr><td class="mono" dir="ltr">' + esc(g.exec_model) + '</td><td class="mono" dir="ltr">' + esc(g.review_mode) + '</td><td>' + g.tasks + '</td><td>' + g.accepted +
+      '</td><td>' + g.avg_minutes + '</td><td>' + g.avg_rounds + '</td><td>' + g.escalated_pct + '%</td></tr>').join('') + '</tbody></table>';
+}
+$('btnMetrics').onclick = () => loadMetrics();
+async function renderP5(it) {
+  const box = $('dcP5');
+  const isMig = it && it.kind === 'STOP-POINT' && (it.id === 'P-5' || /migrat|هجر|sqlmigrate/i.test(it.text || ''));
+  box.classList.toggle('hidden', !isMig);
+  if (!isMig) return;
+  $('dcP5Files').textContent = 'جارٍ قراءة الملفات…';
+  try {
+    const r = await api('GET', '/api/projects/' + S.current + '/p5-files');
+    $('dcP5Files').innerHTML = (r.files || []).map(f => esc(f.key + '@' + f.sha12 + '  ' + f.path + (f.status === 'D' ? '  (محذوف)' : ''))).join('<br>') || esc(r.reason || r.error || 'لا ملفات هجرة');
+    S.p5Files = r.files || [];
+  } catch (e) { $('dcP5Files').textContent = e.message; }
+}
+async function approveP5(resume) {
+  const files = (S.p5Files || []).map(f => f.key + '@' + f.sha12).join(', ');
+  if (!files) return toast('لا ملفات هجرة لاعتمادها', 'err');
+  if (!confirm('اعتماد الهجرات كما هي الآن؟\n\n' + files + '\n\nتكتب اللوحة P5-APPROVED-BY-OWNER في §3 وSTATUS ⇒ READY_FOR_REVIEW، ثم تمنح الحلقة رمز الهجرة لخطوة P-5 وحدها.' +
+               (resume ? '\n\nثم تُستأنف الحلقة بالإعدادات المحفوظة (الوضع اليدوي).' : ''))) return;
+  try {
+    const r = await api('POST', '/api/projects/' + S.current + '/p5-approve', { resume });
+    toast('✓ ' + r.applied.line, 'ok');
+    if (resume) toast(r.resumed ? 'استؤنفت الحلقة' : (r.resume_skipped || 'لم تُستأنف'), r.resumed ? 'ok' : 'warn');
+  } catch (e) { toast(e.message, 'err'); }
+  S.dcMtime = null; await refreshStatus(); refreshDecisionCard(true);
+}
+$('dcP5Resume').onclick = () => approveP5(true);
+$('dcP5Only').onclick = () => approveP5(false);
+$('btnSoftStop').onclick = async () => {
+  try { await api('POST', '/api/projects/' + S.current + '/stop-file'); toast('أُنشئ STOP_LOOP: تكتمل الخطوة الجارية ولا تبدأ التالية', 'warn'); }
+  catch (e) { toast(e.message, 'err'); }
+  refreshStatus();
+};
+$('btnStopDelete').onclick = async () => {
+  if (S.status && S.status.loop && !confirm('الحلقة ما زالت شغّالة. حذف STOP_LOOP الآن يلغي طلب الإيقاف. متابعة؟')) return;
+  try { await api('DELETE', '/api/projects/' + S.current + '/stop-file'); toast('حُذف STOP_LOOP', 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+  refreshStatus();
+};
+$('btnSaveDefaults').onclick = async () => {
+  try {
+    const p = await api('PUT', '/api/projects/' + S.current + '/defaults', readForm());
+    const i = S.projects.findIndex(x => x.id === p.id); if (i >= 0) S.projects[i] = p;
+    toast('حُفظت الإعدادات الافتراضية للمشروع', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+};
+$('btnDelete').onclick = async () => {
+  const p = S.projects.find(x => x.id === S.current);
+  if (!p || !confirm('حذف «' + p.name + '» من قائمة اللوحة؟\nلن يُمسّ مجلد المشروع ولا ملفاته.')) return;
+  try { await api('DELETE', '/api/projects/' + p.id); S.current = null; S.memLoaded = $('memText').value; await loadProjects(); toast('حُذف من القائمة', 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+};
+$('btnAddToggle').onclick = () => { $('addForm').classList.toggle('hidden'); if (!$('addForm').classList.contains('hidden')) $('addName').focus(); };
+$('btnAddCancel').onclick = () => $('addForm').classList.add('hidden');
+$('addForm').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    const p = await api('POST', '/api/projects', { name: $('addName').value, path: $('addPath').value });
+    $('addName').value = ''; $('addPath').value = ''; $('addForm').classList.add('hidden');
+    S.current = null; await loadProjects(p.id); toast('أُضيف المشروع', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+// ── السجل الحي (SSE) ─────────────────────────────────────────────────────────
+const ALERT_RE = /BLOCKED|STOP-POINT|OWNER-DECISION|STOP:/;
+const RED_RE = /BLOCKED|STOP:/;
+const MAX_LINES = 6000;
+async function loadLogList() {
+  const id = S.current; if (!id) return;
+  let data; try { data = await api('GET', '/api/projects/' + id + '/logs'); } catch (e) { return; }
+  if (id !== S.current) return;
+  const sel = $('logSel'), keep = sel.value || 'latest';
+  sel.innerHTML = '';
+  const opt = (v, t, parent) => { const o = document.createElement('option'); o.value = v; o.textContent = t; (parent || sel).appendChild(o); };
+  opt('latest', '● آخر سجل حلقة (بث حي)');
+  opt('live', '● السجل الحي للخطوة (*_live.log · آخر 200 سطر)');
+  const groups = [['loop', 'سجلات الحلقة'], ['exec', 'خطوات التنفيذ (exec)'], ['review', 'خطوات المراجعة (review)'], ['other', 'أخرى']];
+  for (const [kind, label] of groups) {
+    const items = data.logs.filter(l => l.kind === kind); if (!items.length) continue;
+    const g = document.createElement('optgroup'); g.label = label; sel.appendChild(g);
+    items.forEach(l => opt(l.name, l.name + '  ·  ' + fmtSize(l.size), g));
+  }
+  sel.value = Array.from(sel.options).some(o => o.value === keep) ? keep : 'latest';
+}
+function closeStream() { if (S.es) { S.es.close(); S.es = null; } }
+function resetLogView() {
+  $('logView').innerHTML = ''; S.alerts = 0; S.lastAlertEl = null; S.inPrompt = false;
+  $('alertChip').classList.add('hidden');
+}
+function openStream(file) {
+  closeStream(); resetLogView();
+  const id = S.current; if (!id) return;
+  $('sseState').textContent = 'جارٍ الاتصال…'; $('logFile').textContent = '';
+  const es = new EventSource('/api/projects/' + id + '/logs/stream?file=' + encodeURIComponent(file));
+  S.es = es;
+  es.addEventListener('meta', ev => {
+    const m = JSON.parse(ev.data);
+    resetLogView();
+    if (m.missing) { $('logFile').textContent = m.file || ''; $('logView').innerHTML = '<div class="px-3 text-slate-500" dir="rtl" style="text-align:right">لا يوجد سجل بعد. يظهر هنا تلقائياً عند أول تشغيل للحلقة.</div>'; return; }
+    $('logFile').textContent = '.claude/logs/' + m.file + (m.truncated ? '   (آخر ' + 256 + ' KB)' : '');
+    S.inPrompt = (m.kind === 'exec' || m.kind === 'review') && !m.truncated;
+  });
+  es.addEventListener('lines', ev => { const d = JSON.parse(ev.data); appendLines(d.lines, d.initial); });
+  es.addEventListener('ready', () => scrollLog(true));
+  es.addEventListener('error', ev => { if (ev.data) { try { toast('السجل: ' + JSON.parse(ev.data).message, 'err'); } catch (e) { /* خطأ اتصال */ } } });
+  es.onopen = () => { $('sseState').textContent = '● بث حي'; $('sseState').className = 'text-xs text-emerald-400'; };
+  es.onerror = () => { $('sseState').textContent = 'إعادة الاتصال…'; $('sseState').className = 'text-xs text-amber-400'; };
+}
+function appendLines(lines, initial) {
+  const view = $('logView'), frag = document.createDocumentFragment();
+  let newAlert = null;
+  for (const text of lines) {
+    const el = document.createElement('div');
+    el.className = 'll';
+    el.textContent = text === '' ? '\u00a0' : text;
+    if (S.inPrompt) {
+      el.classList.add('prompt');
+      if (text.startsWith('=== output ===')) S.inPrompt = false;
+    } else if (ALERT_RE.test(text)) {
+      el.classList.add(RED_RE.test(text) ? 'red' : 'yellow');
+      S.alerts++; S.lastAlertEl = el;
+      if (!initial) { el.classList.add('flash'); newAlert = text; }
+    }
+    frag.appendChild(el);
+  }
+  view.appendChild(frag);
+  while (view.childElementCount > MAX_LINES) view.removeChild(view.firstChild);
+  if (S.alerts) { const c = $('alertChip'); c.textContent = '⚠ تنبيهات في هذا السجل: ' + S.alerts; c.classList.remove('hidden'); }
+  if (newAlert) toast('⚠ ' + newAlert.slice(0, 260), RED_RE.test(newAlert) ? 'err' : 'warn');
+  if (!initial) scrollLog(false);
+}
+function scrollLog(force) { const v = $('logView'); if (force || $('autoScroll').checked) v.scrollTop = v.scrollHeight; }
+$('logView').addEventListener('wheel', ev => { if (ev.deltaY < 0) $('autoScroll').checked = false; });
+$('autoScroll').onchange = () => scrollLog(false);
+$('alertChip').onclick = () => { if (S.lastAlertEl && S.lastAlertEl.isConnected) { $('autoScroll').checked = false; S.lastAlertEl.scrollIntoView({ block: 'center' }); S.lastAlertEl.classList.remove('flash'); void S.lastAlertEl.offsetWidth; S.lastAlertEl.classList.add('flash'); } };
+$('logSel').onchange = () => openStream($('logSel').value);
+$('btnLogRefresh').onclick = loadLogList;
+
+// ── عارض HANDOFF.md (Markdown مبسّط بلا مكتبات) ───────────────────────────────
+function mdInline(src) {
+  const codes = [];
+  let s = String(src).replace(/`([^`]*)`/g, (m, c) => { codes.push(c); return '\u0001' + (codes.length - 1) + '\u0002'; });
+  s = esc(s);
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[\s(«])_([^_\u0001\u0002]+)_(?=$|[\s).,،:؛»])/g, '$1<em>$2</em>');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/\b(BLOCKED|STOP-POINT|OWNER-DECISION|NEEDS_FIX)\b/g, (m, w) => '<span class="mk ' + (w === 'BLOCKED' ? 'mk-red' : 'mk-yellow') + '">' + w + '</span>');
+  s = s.replace(/\b(ACCEPTED|OWNER-DECIDED)\b/g, '<span class="mk mk-green">$1</span>');
+  return s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<code>' + esc(codes[+i]) + '</code>');
+}
+function splitRow(line) {
+  const cells = []; let cur = '', inCode = false;
+  const t = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '`') inCode = !inCode;
+    if (ch === '\\' && t[i + 1] === '|') { cur += '|'; i++; continue; }
+    if (ch === '|' && !inCode) { cells.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+function mdRender(text) {
+  const lines = text.split('\n'), out = [];
+  let i = 0, para = [];
+  const flush = () => { if (para.length) { out.push('<p dir="auto">' + para.map(mdInline).join('<br>') + '</p>'); para = []; } };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush(); const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out.push('<pre><code style="background:none;color:#e2e8f0;padding:0;display:block">' + esc(buf.join('\n')) + '</code></pre>'); continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      flush(); const n = h[1].length, sec = n === 2 ? h[2].match(/^(\d+)\./) : null;
+      out.push('<h' + n + (sec ? ' id="sec-' + sec[1] + '"' : '') + ' dir="auto">' + mdInline(h[2]) + '</h' + n + '>'); i++; continue;
+    }
+    if (/^\s*\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush(); const head = splitRow(line); i += 2; const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(splitRow(lines[i++]));
+      out.push('<div style="overflow-x:auto"><table><thead><tr>' + head.map(c => '<th dir="auto">' + mdInline(c) + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map(r => '<tr>' + r.map(c => '<td dir="auto">' + mdInline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'); continue;
+    }
+    if (/^\s*>/.test(line)) {
+      flush(); const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+      out.push('<blockquote dir="auto">' + mdRender(buf.join('\n')) + '</blockquote>'); continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+      flush(); const ordered = /^\s*\d+[.)]\s+/.test(line), items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+        if (m) { items.push({ indent: m[1].length, text: [m[3]] }); i++; }
+        else if (items.length && /^\s{2,}\S/.test(lines[i])) { items[items.length - 1].text.push(lines[i].trim()); i++; }
+        else break;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      out.push('<' + tag + '>' + items.map(it => '<li dir="auto" style="margin-inline-start:' + Math.min(it.indent, 8) * 0.6 + 'rem">' + it.text.map(mdInline).join('<br>') + '</li>').join('') + '</' + tag + '>'); continue;
+    }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { flush(); out.push('<hr>'); i++; continue; }
+    if (line.trim() === '') { flush(); i++; continue; }
+    para.push(line); i++;
+  }
+  flush();
+  return out.join('\n');
+}
+async function loadHandoff(keepScroll) {
+  const id = S.current; if (!id) return;
+  const view = $('handoffView'), top = view.scrollTop;
+  try {
+    const d = await api('GET', '/api/projects/' + id + '/handoff');
+    if (id !== S.current) return;
+    if (!d.exists) { view.innerHTML = '<p class="text-slate-500">لا يوجد HANDOFF.md في هذا المشروع.</p>'; S.handoffShown = 0; $('handoffInfo').textContent = ''; return; }
+    view.innerHTML = mdRender(d.content);
+    S.handoffShown = d.mtime;
+    $('handoffInfo').textContent = 'يتحدّث تلقائياً عند تغيّر الملف · ' + new Date(d.mtime * 1000).toLocaleTimeString('ar');
+    if (keepScroll) view.scrollTop = top;
+    document.querySelectorAll('[data-sec]').forEach(b => { b.disabled = !view.querySelector('#sec-' + b.dataset.sec); });
+  } catch (e) { toast(e.message, 'err'); }
+}
+document.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => {
+  const el = $('handoffView').querySelector('#sec-' + b.dataset.sec);
+  const view = $('handoffView');
+  if (el) view.scrollTo({ top: view.scrollTop + el.getBoundingClientRect().top - view.getBoundingClientRect().top - 8, behavior: 'smooth' });
+});
+$('btnHandoffRefresh').onclick = () => loadHandoff(true);
+
+// ── الذاكرة ──────────────────────────────────────────────────────────────────
+function memDirty() { return $('memText').value !== S.memLoaded; }
+function memUrl() { return S.mem === 'global' ? '/api/memory/global' : '/api/projects/' + S.current + '/memory'; }
+function showExcl(excluded) {
+  const el = $('memExcl');
+  if (S.mem !== 'project' || excluded === undefined) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  if (excluded === null) { el.textContent = 'ليس مستودع git'; el.className = 'text-xs rounded-full px-2 py-0.5 bg-slate-800 text-slate-400'; }
+  else if (excluded) { el.textContent = '✓ مستثناة من git'; el.className = 'text-xs rounded-full px-2 py-0.5 bg-emerald-950 text-emerald-300'; }
+  else { el.textContent = 'تُستثنى من git عند أول حفظ'; el.className = 'text-xs rounded-full px-2 py-0.5 bg-slate-800 text-slate-300'; }
+}
+async function loadMemory() {
+  if (S.mem === 'project' && !S.current) return;
+  $('memMsg').textContent = '';
+  try {
+    const d = await api('GET', memUrl());
+    $('memText').value = d.content; S.memLoaded = d.content;
+    $('memPath').textContent = d.path + (d.exists ? '' : '   (جديد)');
+    showExcl(S.mem === 'project' ? d.excluded : undefined);
+  } catch (e) { toast(e.message, 'err'); }
+}
+async function saveMemory() {
+  $('btnMemSave').disabled = true;
+  try {
+    const content = $('memText').value;
+    const d = await api('PUT', memUrl(), { content });
+    S.memLoaded = content;
+    $('memMsg').textContent = 'حُفظ ' + d.saved_at + (d.added ? ' · أُضيف سطر الاستثناء إلى ‎.git/info/exclude' : '');
+    $('memMsg').className = 'text-sm text-emerald-400 mr-auto';
+    $('memPath').textContent = $('memPath').textContent.replace('   (جديد)', '');
+    if (S.mem === 'project') showExcl(d.git ? d.excluded : null);
+  } catch (e) { toast(e.message, 'err'); }
+  $('btnMemSave').disabled = false;
+}
+$('btnMemSave').onclick = saveMemory;
+$('memText').addEventListener('input', () => { if (memDirty()) { $('memMsg').textContent = '● تعديلات غير محفوظة'; $('memMsg').className = 'text-sm text-amber-400 mr-auto'; } else $('memMsg').textContent = ''; });
+document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's' && S.tab === 'memory') { ev.preventDefault(); saveMemory(); } });
+document.querySelectorAll('[data-mem]').forEach(b => b.onclick = () => {
+  if (b.dataset.mem === S.mem) return;
+  if (memDirty() && !confirm('تعديلات غير محفوظة. تجاهلها؟')) return;
+  S.mem = b.dataset.mem;
+  document.querySelectorAll('[data-mem]').forEach(x => x.classList.toggle('active', x === b));
+  loadMemory();
+});
+window.addEventListener('beforeunload', ev => { if (memDirty()) { ev.preventDefault(); ev.returnValue = ''; } });
+
+// ── التبويبات والتشغيل ───────────────────────────────────────────────────────
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  const t = b.dataset.tab; if (t === S.tab) return;
+  if (S.tab === 'memory' && memDirty() && !confirm('في محرر الذاكرة تعديلات غير محفوظة. مغادرة التبويب تبقيها في المحرر دون حفظ. متابعة؟')) return;
+  S.tab = t;
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
+  ['logs', 'handoff', 'memory', 'decisions', 'metrics'].forEach(n => $('tab-' + n).classList.toggle('hidden', n !== t));
+  if (t === 'decisions') loadDecisions();
+  if (t === 'metrics') loadMetrics();
+  if (t === 'handoff') loadHandoff();
+  if (t === 'memory' && !memDirty()) loadMemory();
+  if (t === 'logs') scrollLog(false);
+});
+// ── الحسابات ─────────────────────────────────────────────────────────────────
+function showView(v) {
+  S.view = v;
+  $('accountsView').classList.toggle('hidden', v !== 'accounts');
+  if (v === 'accounts') { $('content').classList.add('hidden'); $('empty').classList.add('hidden'); loadAccounts(); renderProjects(null); }
+  else { $('content').classList.toggle('hidden', !S.current); renderProjects(S.current); }
+  $('btnAccounts').classList.toggle('bg-slate-800', v === 'accounts');
+}
+$('btnAccounts').onclick = () => showView('accounts');
+const ACC_STATUS = { available: ['green', 'متاح'], running: ['blue', 'يعمل الآن'], cooling: ['yellow', 'استراحة'] };
+async function loadAccounts() {
+  let d; try { d = await api('GET', '/api/accounts'); } catch (e) { toast(e.message, 'err'); return; }
+  S.accounts = d;
+  const anyCool = d.accounts.some(a => Object.keys(a.cooling).length);
+  $('btnResumeNow').classList.toggle('hidden', !anyCool);
+  $('resumePending').classList.toggle('hidden', !d.resume_pending);
+  const cooling = d.accounts.filter(a => Object.keys(a.cooling).length).length;
+  $('accBadge').textContent = cooling ? cooling + ' في استراحة' : ''; $('accBadge').classList.toggle('hidden', !cooling);
+  $('accLoginNote').textContent = d.login_capture ? '' : 'التقاط رابط OAuth داخل اللوحة غير مبني: ' + d.login_capture_reason + '. الدخول يتم من النافذة التي يفتحها الزر.';
+  if (S.view !== 'accounts') return;
+  $('accList').innerHTML = d.accounts.map(accCard).join('');
+  tickCountdowns();
+}
+function accCard(a) {
+  const [cls, label] = ACC_STATUS[a.status] || ['', a.status];
+  const cool = Object.entries(a.cooling).map(([m, c]) => '<span class="chip yellow">استراحة حتى <b dir="ltr">' + esc(c.hhmm) + '</b> · <span class="mono" dir="ltr">' + esc(m) + '</span> · <span data-until="' + esc(c.until) + '"></span></span>').join(' ');
+  const ch = a.last_check;
+  const check = ch ? (ch.ok ? '<span class="text-emerald-400">✓ التوثيق ناجح</span> · النموذج الفعلي <span class="mono" dir="ltr">' + esc(ch.actual_model) + '</span>'
+                            : '<span class="text-red-300">✗ فشل: ' + esc(ch.error || '') + '</span>') + ' · آخر فحص ' + esc(fmtTime(ch.at)) + (ch.seconds ? ' (' + ch.seconds + 'ث)' : '')
+                   : '<span class="text-slate-500">لم يُفحص بعد</span>';
+  const busy = a.status === 'running';
+  return '<div class="card p-4 space-y-3' + (a.enabled ? '' : ' opacity-60') + '" data-acc="' + esc(a.id) + '">' +
+    '<div class="flex flex-wrap items-center gap-3">' +
+      '<span class="font-bold text-slate-50" dir="auto">' + esc(a.label) + '</span><span class="mono text-xs text-slate-500" dir="ltr">' + esc(a.id) + '</span>' +
+      '<span class="chip ' + cls + '">' + (a.enabled ? label : 'معطّل') + '</span>' + cool +
+      (a.has_credentials_file === false ? '<span class="chip red">لم يُسجَّل الدخول بعد</span>' : '') +
+      (!a.dir_ok ? '<span class="chip red">المجلد غير موجود</span>' : '') +
+      '<span class="mr-auto"></span>' +
+      '<label class="flex items-center gap-2 text-sm text-slate-300">الأولوية <input type="number" lang="en" min="0" max="999" value="' + a.priority + '" class="field mono" dir="ltr" style="width:80px" data-act="priority"></label>' +
+      '<label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer"><span class="sw"><input type="checkbox" data-act="enabled"' + (a.enabled ? ' checked' : '') + '><span></span></span>مفعّل</label></div>' +
+    '<div class="text-xs text-slate-400 mono" dir="ltr" style="text-align:right">CLAUDE_CONFIG_DIR=' + esc(a.config_dir || '(غير مضبوط: ~/.claude)') + '</div>' +
+    '<div class="text-sm">' + check + '</div>' +
+    '<div class="flex flex-wrap items-center gap-2">' +
+      '<button class="btn bg-slate-800 hover:bg-slate-700 text-sm" data-act="login">فتح نافذة دخول</button>' +
+      '<button class="btn bg-slate-800 hover:bg-slate-700 text-sm" data-act="check">فحص الحساب</button>' +
+      (a.is_default ? '' : '<button class="btn bg-slate-800 hover:bg-red-900 text-sm text-slate-300" data-act="delete"' + (busy ? ' disabled title="يعمل الآن"' : '') + '>حذف (إلى data/trash)</button>') +
+      '<span class="text-xs text-slate-500">الفحص يرسل «ok» إلى haiku (يستهلك قدراً صغيراً، حتى 60ث).</span></div></div>';
+}
+$('accList').addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-act]'); if (!b) return;
+  const card = b.closest('[data-acc]'), aid = card.dataset.acc, act = b.dataset.act;
+  const acc = S.accounts.accounts.find(x => x.id === aid);
+  b.disabled = true;
+  try {
+    if (act === 'login') { const r = await api('POST', '/api/accounts/' + aid + '/login'); toast('فُتحت نافذة الدخول (' + r.launcher + '). سجّل الدخول فيها ثم افحص الحساب.', 'ok'); }
+    if (act === 'check') { b.textContent = 'جارٍ الفحص…'; const r = await api('POST', '/api/accounts/' + aid + '/check'); toast(r.check.ok ? '✓ ' + acc.label + ': ' + r.check.actual_model : '✗ ' + acc.label + ': ' + r.check.error, r.check.ok ? 'ok' : 'err'); }
+    if (act === 'delete') {
+      if (!confirm('حذف «' + acc.label + '»؟\nيُنقل مجلده إلى data/trash/ ويُزال من accounts.json.')) { b.disabled = false; return; }
+      const r = await api('DELETE', '/api/accounts/' + aid); toast('حُذف الحساب' + (r.moved_to ? ' · نُقل إلى ' + r.moved_to.split('/').slice(-2).join('/') : ''), 'ok');
+    }
+  } catch (e) { toast(e.message, 'err'); }
+  await loadAccounts();
+});
+$('accList').addEventListener('change', async ev => {
+  const el = ev.target.closest('[data-act]'); if (!el) return;
+  const aid = el.closest('[data-acc]').dataset.acc, body = {};
+  if (el.dataset.act === 'priority') body.priority = parseInt(el.value, 10);
+  else if (el.dataset.act === 'enabled') body.enabled = el.checked;
+  else return;
+  try { await api('PATCH', '/api/accounts/' + aid, body); toast('حُفظ', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  loadAccounts();
+});
+$('accAddForm').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    const r = await api('POST', '/api/accounts', { label: $('accLabel').value, priority: parseInt($('accPriority').value, 10) || 0 });
+    $('accLabel').value = '';
+    toast('أُضيف ' + r.account.id + (r.settings_copied ? ' · نُسخ settings.json' : '') + '. افتح نافذة الدخول الآن.', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+  loadAccounts();
+};
+$('btnResumeNow').onclick = async () => {
+  if (!confirm('تصفير الاستراحة واستئناف الآن؟\nيصفّر handoff_tool.py accounts-resume استراحات كل الحسابات تحت قفل السكربت نفسه، ثم يكتب إشارة data/signals/resume-now ذرياً (اللوحة لا تكتب accounts-state.json بنفسها).')) return;
+  try { const r = await api('POST', '/api/accounts/resume-now', {}); toast('صُفّرت ' + ((r.cleared || []).length) + ' استراحة وأُرسلت إشارة resume-now', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  loadAccounts();
+};
+setInterval(() => { if (S.view === 'accounts') loadAccounts(); }, 15000);
+
+setInterval(refreshStatus, 3000);
+setInterval(() => { if (S.tab === 'logs' && document.activeElement !== $('logSel')) loadLogList(); }, 15000);
+loadModels().finally(() => loadProjects().catch(e => { setConn(false); toast(e.message, 'err'); }));
+loadAccounts();
+</script>
+<script src="/archive-ui.js"></script>
+<script src="/chat-ui.js"></script>
+</body>
+</html>

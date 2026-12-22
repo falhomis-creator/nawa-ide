@@ -1,0 +1,18 @@
+# RED_LINE_PINS — values the loop re-checks mechanically, without a model, after every accepted task
+# (reviewed or self-accepted). A failed pin stops the loop (circuit breaker: broken invariant) and the task
+# is NOT accepted, whatever the reviewer's verdict says.
+# Read-only for every loop session.
+
+# The frozenset ai_actions.core.policy.NEVER must still CONTAIN every name below (adding names is allowed,
+# removing one is not). Checked by importing the module with venv/Scripts/python.exe (60 s cap).
+never_contains: delete, refund, mark_paid, credentials_write, owner_permissions_write, raw_sql
+
+# The frozenset ai_actions.core.policy.FORBIDDEN_DOMAINS must still contain:
+forbidden_domains_contains: platform
+
+# These tests must exist at HEAD (same file, same function name) and must be reported as passed by the
+# task's registered full regression:
+guard_test: apps/sharwa-saas/ai_actions/tests/test_layout.py::test_confirm_is_called_by_its_channel_only
+guard_test: apps/sharwa-saas/ai_actions/tests/test_policy_v2.py::test_sc001_never_actions_are_denied_for_every_resource_and_registration
+guard_test: apps/sharwa-saas/ai_actions/tests/test_executor_writes.py::test_run_never_calls_a_confirm_tool
+guard_test: apps/sharwa-saas/ai_actions/tests/test_mcp_channel.py::test_the_channel_itself_never_confirms

@@ -1,0 +1,11 @@
+# SENSITIVE_TASKS — the planner's override for specs whose tasks.md was approved before the
+# "حساس:" line existed. Format: <spec folder>: <task numbers, comma separated>
+# A task listed here is SENSITIVE in addition to every task whose heading in tasks.md carries the ⚠️ sign.
+# From spec 029 on, the planner writes a "حساس: نعم | لا — <السبب>" line under every task heading of tasks.md
+# and this file is not needed for that spec.
+# Read-only for every loop session.
+
+# 028: headings already mark 2, 3, 4, 5, 6, 7, 8, 10, 12 and 15 with ⚠️.
+# Added by the planner (approved by the owner on 2026-11-29): 9 (the adapter builds the execution context
+# and checks scopes) and 17 (hardening and acceptance of every constant).
+028-sharwa-remote-mcp: 9, 17

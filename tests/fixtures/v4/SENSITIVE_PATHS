@@ -1,0 +1,65 @@
+# SENSITIVE_PATHS — sharwa-platform
+# One Python regular expression per line, matched with re.search against every repo-relative path
+# (forward slashes) that differs between the task's -before tag and HEAD.
+# A task whose diff matches ANY include line, and no "!" exclude line for that same path, is SENSITIVE:
+# it gets the independent reviewer even when the planner marked it non-sensitive in tasks.md.
+# Read-only for every loop session. The owner or the planner edits it between runs only.
+# Built on 2026-11-29 from the real tree of branch 028-sharwa-remote-mcp.
+
+# --- excludes (a path matching one of these never makes a task sensitive by itself) ---
+!/tests/
+!(^|/)test_[^/]+\.py$
+!(^|/)tests\.py$
+!\.(test|spec)\.tsx?$
+!^apps/sharwa-saas/tenants/templates/
+
+# --- migrations (every app) ---
+^apps/sharwa-saas/[^/]+/migrations/
+
+# --- authentication, permissions, middleware, settings, URL roots ---
+^apps/sharwa-saas/api/authentication\.py$
+^apps/sharwa-saas/api/permissions\.py$
+^apps/sharwa-saas/api/middleware\.py$
+^apps/sharwa-saas/api/staff_rbac/
+^apps/sharwa-saas/config/(settings|middleware|urls_public|urls_tenant|celery)\.py$
+
+# --- django-tenants: schemas, provisioning, platform money, webhooks ---
+^apps/sharwa-saas/tenants/
+
+# --- ai_actions core: executor, policy (policy.NEVER), confirmation, registry; and its confirm channel ---
+^apps/sharwa-saas/ai_actions/core/
+^apps/sharwa-saas/ai_actions/models\.py$
+^apps/sharwa-saas/api/ai_actions/
+
+# --- sharwa_mcp: OAuth, tokens, transport auth, the tool adapter, the OAuth tables ---
+^apps/sharwa-saas/sharwa_mcp/oauth/
+^apps/sharwa-saas/sharwa_mcp/adapter/
+^apps/sharwa-saas/sharwa_mcp/http/(auth|views|limits)\.py$
+^apps/sharwa-saas/sharwa_mcp/models\.py$
+
+# --- money: wallets, Sharwa Pay, billing, payments, ledger ---
+^apps/sharwa-saas/sharwapay/
+^apps/sharwa-saas/billing/
+^apps/sharwa-saas/api/payments/
+^apps/sharwa-saas/api/ledger/
+
+# --- deployment and dependencies ---
+^apps/sharwa-saas/deploy/
+^apps/sharwa-saas/deploy\.sh$
+(^|/)requirements[^/]*\.txt$
+(^|/)package\.json$
+(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$
+(^|/)\.github/
+
+# --- frontend: tenant routing, the BFF auth adapter, environment ---
+^apps/sharwa-front/src/proxy\.ts$
+^apps/sharwa-front/src/lib/tenant\.ts$
+^apps/sharwa-front/src/lib/bff/
+^apps/sharwa-front/src/env\.ts$
+
+# --- the rules themselves and the test infrastructure ---
+^(AGENTS|CLAUDE|DEVELOPMENT_WORKFLOW|sharwa-skill)\.md$
+^\.clinerules$
+^\.claude/HANDOFF_PROTOCOL\.md$
+(^|/)\.specify/memory/constitution\.md$
+^tools/test-infra/
