@@ -1,6 +1,7 @@
 // المحادثة — واجهة الأعمدة الثلاثة بهوية Claude Desktop Warm Minimalist (يخدمها chat_module.py على /chat-ui.js).
 // الألوان كلها من متغيرات السمة في index.html (‎--bg --card --surface --border --text --accent …‎)؛ لا لون صريح هنا.
-// منتقي الوضع ونقاط الاسترجاع في agent.js (window.HubAgent)، ولوحة Progress في speckit.js (window.HubSpecKit).
+// منتقي الوضع ونقاط الاسترجاع في agent.js (window.HubAgent)، ولوحة Progress في speckit.js (window.HubSpecKit)،
+// وإكمال ‎@‎ وشرائح الإشارات في context.js (window.HubContext).
 // تعتمد على أدوات الصفحة: api و esc و toast و mdRender، وعلى window.HubBlocks من archive.js (عرض الكتل المطويّة).
 (function () {
   'use strict';
@@ -296,7 +297,7 @@
       (blocks ? H().renderBlocks(blocks, m.attachments) : '<div class="md" dir="auto" style="word-break:break-word">' + md(m.text || '') + '</div>');
     const err = x.error ? '<div class="text-xs mt-2 rounded-lg p-2" dir="auto" style="background:var(--err-bg);color:var(--err);border:1px solid var(--err-line)">' + e(x.error) + '</div>' : '';
     return '<div class="chMsg ' + (me ? 'chUser' : 'chBot') + '" data-id="' + e(m.id) + '">' +
-      (me && isLong(m.text) ? '<div class="chClamp">' + body + '</div><button class="chMore" dir="ltr" aria-expanded="false">Show more</button>' : body) + err +
+      (me && isLong(m.text) ? '<div class="chClamp">' + body + '</div><button class="chMore" dir="ltr" aria-expanded="false">Show more</button>' : body) + err + (window.HubContext ? window.HubContext.badges(m) : '') +
       '<div class="chMeta"><span dir="ltr">' + e(H().fmt(m.created_at)) + '</span>' + metaLine(m) + (window.HubAgent ? window.HubAgent.badges(m) : '') +
       '<button class="chCopyMsg" title="نسخ الرسالة" aria-label="نسخ الرسالة">⧉</button></div></div>';
   }
@@ -833,6 +834,7 @@
     let conv;
     try { conv = await ensureConv(); } catch (err) { toast(err.message, 'err'); return; }
     const body = Object.assign({ text, attachment_ids: atts.map(a => a.id), provider: C.provider, account: C.account, model, effort: el('chEffort').value }, toolBody());
+    notify('compose', body);          // context.js يضيف شرائح الإشارات (mentions) إن وُجدت
     const L0 = el('chMsgs').querySelector('.py-16'); if (L0 && !conv.messages.length) el('chMsgs').innerHTML = '';
     notify('conversation', conv);
     const um = { id: 'pending', sender: 'human', created_at: new Date().toISOString().slice(0, 19), text, _pending: true,
@@ -855,6 +857,7 @@
       unode.remove(); L.wrap.remove(); C.live = null; input.value = text; C.atts = keepAtts; paintAtts(); setStreaming(false);
       return;
     }
+    notify('sent');
     let startEv = null;
     try { await readSSE(resp, ev => { if (ev.type === 'start') { startEv = ev; um.id = ev.user_message_id; unode.dataset.id = ev.user_message_id; C.conv.messages.push(um); } onEvent(ev); }); }
     catch (err) { if (err.name !== 'AbortError') toast('انقطع البث؛ يكمل التوليد في الخلفية — أعد فتح المحادثة', 'warn'); }
@@ -1291,8 +1294,8 @@
   setInterval(() => { if (C.open) refreshProposals(); }, 60000);
   const btn = document.getElementById('btnChat');
   if (btn) btn.onclick = () => open();
-  // الجسر إلى agent.js و speckit.js: يقرآن الحالة ويطلبان الأفعال من هنا، ولا يلمسان DOM المحادثة مباشرة
-  const EXT = () => [window.HubAgent, window.HubSpecKit].filter(Boolean);
+  // الجسر إلى agent.js و speckit.js و context.js: يقرآن الحالة ويطلبان الأفعال من هنا، ولا يلمسان DOM المحادثة مباشرة
+  const EXT = () => [window.HubAgent, window.HubSpecKit, window.HubContext].filter(Boolean);
   function notify(name, a, b) { EXT().forEach(x => { try { if (x[name]) x[name](a, b); } catch (err) { console.error(err); } }); }
   const bridge = { root, el, api, toast, e, modal, closeModal, udiff: udiffHtml, pick: pickMode, state: () => C, openConv, refreshCfg, paintTools,
     turn: () => ({ provider: C.provider, account: C.account, model: currentModel(), effort: el('chEffort').value, env: (C.ws || {}).env, project: el('chProject').value }) };

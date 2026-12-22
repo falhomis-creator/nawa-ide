@@ -83,7 +83,7 @@ class Theme(unittest.TestCase):
     def test_no_literal_colors_outside_the_token_blocks(self):
         rest = self.css[self.css.index("html, body {"):]
         self.assertEqual([m for m in HEX.findall(rest) if m.lower() != "#fff"], [])
-        for name in ("chat.js", "agent.js", "speckit.js", "providers.js"):
+        for name in ("chat.js", "agent.js", "speckit.js", "providers.js", "context.js"):
             src = read(name)
             self.assertEqual(HEX.findall(src), [], name)
             self.assertNotIn("rgba(", src, name)
@@ -98,6 +98,7 @@ class Theme(unittest.TestCase):
 class Shell(unittest.TestCase):
     def setUp(self):
         self.chat, self.agent, self.sk, self.html = read("chat.js"), read("agent.js"), read("speckit.js"), read("index.html")
+        self.ctx = read("context.js")
 
     def test_three_columns_and_composer(self):
         for needle in ('id="chSide"', 'id="chSide2"', 'id="chMain"', 'id="chBox"', 'id="chInput"', 'id="chSend"', 'id="chAttach"', 'id="chBar"',
@@ -113,7 +114,7 @@ class Shell(unittest.TestCase):
         self.assertNotIn('id="chPerm"', self.chat)                                           # منتقي واحد للوضع بدل قائمة الصلاحية
 
     def test_shell_is_direction_agnostic(self):
-        for name, src in (("chat.js", self.chat), ("agent.js", self.agent), ("speckit.js", self.sk)):
+        for name, src in (("chat.js", self.chat), ("agent.js", self.agent), ("speckit.js", self.sk), ("context.js", self.ctx)):
             self.assertEqual(re.findall(r"(?<![\w-])(?:m[lr]-auto|text-(?:left|right)|p[lr]-\d|border-[lr])(?![\w-])", src), [], name)
             self.assertEqual(re.findall(r"(?<![\w-])(?:margin|padding|border)-(?:left|right)\s*:", src), [], name)
         self.assertIn("root.dir = LS.get('nawa.dir', 'rtl')", self.chat)
@@ -166,6 +167,27 @@ class Shell(unittest.TestCase):
             self.assertIn(needle, self.sk, needle)
         self.assertNotIn("tasks.md', '", self.sk)                                            # اللوحة لا تكتب الملف بنفسها: كل كتابة عبر ‎/api/speckit/mark‎
 
+    def test_mentions_contract(self):
+        """003 T3 — إكمال ‎@‎ وشرائح الإشارات: ما يكشفه ‎context.js‎ وما يرسله، وجسره في ‎chat.js‎."""
+        ctx = self.ctx
+        self.assertIn("window.HubContext = { init, compose, sent, conversation, event, badges", ctx)
+        for needle in ("/api/agent/mentions/suggest?kind=", "/api/agent/mentions/resolve", "mentions: S.chips", "root: root()",
+                       "body.mentions = S.chips.map(c => ({ kind: c.kind, value: c.value }))", "ev.stopImmediatePropagation()",
+                       "B.el('chFile').click()", "role=\"listbox\"", "role=\"option\"", "inset-inline-start", "var(--r-card)"):
+            self.assertIn(needle, ctx, needle)
+        self.assertEqual(re.findall(r"\{ kind: '(\w+)', label:", ctx), ["file", "folder", "git", "archive", "spec", "map"])       # أنواع الخادم نفسها
+        self.assertIn("if (S.chips.length) body.mentions", ctx)                              # بلا شرائح لا يُضاف الحقل
+        self.assertNotIn("localStorage", ctx)                                                # لا يحفظ شيئاً: الحل والحفظ على الخادم
+        chat = self.chat
+        self.assertIn("[window.HubAgent, window.HubSpecKit, window.HubContext].filter(Boolean)", chat)
+        send = chat[chat.index("async function send()"):chat.index("async function stop()")]
+        self.assertLess(send.index("notify('compose', body)"), send.index("fetch('/api/chat/conversations/'"))
+        self.assertLess(send.index("if (!resp || !resp.ok)"), send.index("notify('sent')"))       # الشرائح تبقى إن رُفض الإرسال
+        self.assertIn("window.HubContext ? window.HubContext.badges(m) : ''", chat)
+        self.assertIn("el('chAttach').onclick = () => { el('chFile').value = ''; el('chFile').click(); }", chat)       # الرفع يعمل بلا context.js
+        html = self.html
+        self.assertLess(html.index('src="/context-ui.js"'), html.index('src="/chat-ui.js"'))
+
     def test_think_tags_switch_in_account_form(self):
         src = read("providers.js")
         self.assertIn('name="think_tags"', src)
@@ -185,7 +207,8 @@ class Served(ta.ChatBase):
         return self.e.tc.call(self.app(), "GET", path, headers=list(headers.items()))
 
     def test_ui_files_are_served(self):
-        for path, marker, name in (("/agent-ui.js", b"window.HubAgent", "agent.js"), ("/speckit-ui.js", b"window.HubSpecKit", "speckit.js")):
+        for path, marker, name in (("/agent-ui.js", b"window.HubAgent", "agent.js"), ("/speckit-ui.js", b"window.HubSpecKit", "speckit.js"),
+                                   ("/context-ui.js", b"window.HubContext", "context.js")):
             st, body = self.get(path)
             self.assertEqual(st, 200, path)
             self.assertIn(marker, body)
@@ -193,12 +216,12 @@ class Served(ta.ChatBase):
         st, body = self.get("/")
         html = body.decode()
         self.assertEqual(st, 200)
-        for needle in ('src="/agent-ui.js"', 'src="/speckit-ui.js"', 'src="/chat-ui.js"', 'src="/archive-ui.js"', 'src="/providers-ui.js"', "NawaTheme", "#FAF9F5"):
+        for needle in ('src="/agent-ui.js"', 'src="/speckit-ui.js"', 'src="/context-ui.js"', 'src="/chat-ui.js"', 'src="/archive-ui.js"', 'src="/providers-ui.js"', "NawaTheme", "#FAF9F5"):
             self.assertIn(needle, html, needle)
         self.assertIn(b"HubChat", self.get("/chat-ui.js")[1])
 
     def test_ui_files_obey_the_local_guard(self):
-        for path in ("/agent-ui.js", "/speckit-ui.js"):
+        for path in ("/agent-ui.js", "/speckit-ui.js", "/context-ui.js"):
             self.assertEqual(self.get(path, host="evil.example")[0], 403, path)
 
     def test_config_feeds_the_mode_picker(self):
@@ -218,6 +241,41 @@ class Syntax(unittest.TestCase):
         for f in sorted(STATIC.glob("*.js")) + [Path(HERE, "ui", "smoke.js")]:
             r = subprocess.run(["node", "--check", str(f)], capture_output=True, timeout=60)
             self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr.decode('utf-8', 'replace')[:400]}")
+
+    @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
+    def test_mention_preview_signature(self):
+        """003 T3 — المعاينة لا تعيد الحل إلا إن تغيّرت الإشارات نفسها (المكتوبة أو الشرائح أو الجذر)، لا عند كل ضغطة مفتاح."""
+        js = r"""
+const vm = require('vm'), fs = require('fs');
+const w = {};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), { window: w, document: {}, setTimeout, clearTimeout });
+const sig = w.HubContext.signature, git = [{ kind: 'git', value: '' }];
+console.log(JSON.stringify({
+  plain: sig('نص عادي بلا إشارات', [], '/r'),
+  email: sig('راسل a@file.com أو x@map', [], '/r'),
+  prose: sig('اقرأ @file:a.py', [], '/r') === sig('اقرأ @file:a.py ثم اشرح الدالة الأولى بالتفصيل، a@b.com', [], '/r'),
+  value: sig('اقرأ @file:a.py', [], '/r') === sig('اقرأ @file:a.pyx', [], '/r'),
+  added: sig('اقرأ @file:a.py', [], '/r') === sig('اقرأ @file:a.py و @git', [], '/r'),
+  chip: sig('نص', git, '/r') !== '' && sig('نص', git, '/r') === sig('نص آخر أطول', git, '/r'),
+  chips: sig('نص', git, '/r') === sig('نص', git.concat([{ kind: 'folder', value: 'src' }]), '/r'),
+  root: sig('@map', [], '/r') === sig('@map', [], '/other'),
+  quoted: sig('انظر @file:"my file.py:3-9" ثم', [], '/r'),
+  kinds: ['file:x', 'folder:x', 'git', 'archive:x', 'spec:x', 'map'].every(k => sig('(@' + k + ')', [], '') !== ''),
+}));
+"""
+        r = subprocess.run(["node", "-e", js, str(STATIC / "context.js")], capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace")[:600])
+        import json
+        got = json.loads(r.stdout.decode("utf-8"))
+        self.assertEqual((got["plain"], got["email"]), ("", ""))                             # لا إشارة ⇒ لا طلب أصلاً
+        self.assertTrue(got["prose"] and got["chip"] and got["kinds"], got)                  # الكلام العادي لا يغيّر البصمة
+        self.assertFalse(got["value"] or got["added"] or got["chips"] or got["root"], got)   # وما يغيّر النتيجة يغيّرها
+        self.assertIn('@file:\\"my file.py:3-9\\"', got["quoted"])                              # القيمة بين علامتي تنصيص كاملةً
+        ctx = read("context.js")
+        self.assertIn("if (sig === S.sig) {", ctx)
+        self.assertIn("if (sig === S.asking) return;", ctx)
+        import agent.mentions as mentions
+        self.assertEqual(tuple(re.search(r"REF_RX = /.*?@\(([a-z|]+)\)", ctx).group(1).split("|")), mentions.KINDS)       # أنواع الخادم نفسها
 
     @unittest.skipUnless(shutil.which("node") and os.environ.get("NAWA_JSDOM"), "اختياري: NAWA_JSDOM=<node_modules فيه jsdom>")
     def test_jsdom_smoke(self):

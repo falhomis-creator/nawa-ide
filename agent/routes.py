@@ -1,4 +1,4 @@
-"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ وملفات الواجهة (‎/agent-ui.js‎ و ‎/speckit-ui.js‎) — رفيعة: كل المنطق في وحدات الحزمة.
+"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ وملفات الواجهة (‎/agent-ui.js‎ و ‎/speckit-ui.js‎ و ‎/context-ui.js‎) — رفيعة: كل المنطق في وحدات الحزمة.
 تُركَّب في server.py بنداء واحد."""
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import project_tools as ptools
 from . import checkpoints, mentions, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js"}        # المسار ⇒ الملف في static/
+UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js", "context-ui.js": "context.js"}        # المسار ⇒ الملف في static/
 
 
 def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
@@ -78,6 +78,10 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     @router.get("/speckit-ui.js")
     def speckit_ui():
         return ui("speckit-ui.js")
+
+    @router.get("/context-ui.js")
+    def context_ui():
+        return ui("context-ui.js")
 
     @router.get("/api/agent/config")
     async def config():

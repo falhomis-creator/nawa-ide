@@ -1,12 +1,12 @@
-// فحص دخان للواجهة في jsdom — اختياري وخارج البوابة (البوابة بلا اعتماديات): يحمّل static/index.html بملفاته الخمسة
-// مع fetch وهمي (لا خادم ولا شبكة)، ثم يمر على المسارات: السمة، القائمة، الأوضاع، البث بالأدوات، النقاط، Spec-Kit، التنقل.
+// فحص دخان للواجهة في jsdom — اختياري وخارج البوابة (البوابة بلا اعتماديات): يحمّل static/index.html بملفاته الستة
+// مع fetch وهمي (لا خادم ولا شبكة)، ثم يمر على المسارات: السمة، القائمة، الأوضاع، البث بالأدوات، النقاط، Spec-Kit، التنقل، الإشارات.
 // التشغيل:  NODE_PATH=<مجلد فيه node_modules/jsdom> node tests/ui/smoke.js
 'use strict';
 const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const STATIC = path.join(__dirname, '..', '..', 'static');
 const read = f => fs.readFileSync(path.join(STATIC, f), 'utf8');
-const SRC = { '/archive-ui.js': 'archive.js', '/providers-ui.js': 'providers.js', '/agent-ui.js': 'agent.js', '/speckit-ui.js': 'speckit.js', '/chat-ui.js': 'chat.js' };
+const SRC = { '/archive-ui.js': 'archive.js', '/providers-ui.js': 'providers.js', '/agent-ui.js': 'agent.js', '/speckit-ui.js': 'speckit.js', '/context-ui.js': 'context.js', '/chat-ui.js': 'chat.js' };
 
 let html = read('index.html').replace('<script src="/vendor/tailwind.js"></script>', '');
 for (const [url, file] of Object.entries(SRC)) {
@@ -84,6 +84,18 @@ async function fetchMock(url, opt) {
   if (p === '/api/agent/checkpoints/cp1/diff') return json({ id: 'cp1', files: [{ path: 'a.py', status: 'modified', diff: '--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n', plus: 1, minus: 1, binary: false, truncated: false },
                                                                      { path: 'b.bin', status: 'modified', diff: '', plus: 0, minus: 0, binary: true, truncated: false }] });
   if (/^\/api\/agent\/checkpoints\/[^/]+\/restore$/.test(p)) return json({ restored: ['a.py'], deleted: [], recreated: [], unchanged: ['b.bin'], skipped: [], includes: [], safety_checkpoint: body && body.dry_run ? null : 'safe1', dry_run: !!(body && body.dry_run) });
+  if (p === '/api/agent/mentions/suggest') {
+    const kind = u.searchParams.get('kind'), q = (u.searchParams.get('q') || '').toLowerCase();
+    const all = kind === 'file' ? ['src/app.py', 'src/util.py', 'README.md'] : kind === 'folder' ? ['src'] : [];
+    return json({ items: all.filter(x => x.toLowerCase().includes(q)).map(x => ({ kind, value: x, label: x.split('/').pop(), hint: x })) });
+  }
+  if (p === '/api/agent/mentions/resolve') {
+    const refs = (body.text || '').split(' ').filter(t => ['@file:', '@folder:', '@git', '@map'].some(k => t.startsWith(k)));
+    (body.mentions || []).forEach(c => refs.push('@' + c.kind + (c.value ? ':' + c.value : '')));
+    const items = Array.from(new Set(refs)).map(ref => Object.assign({ ref, kind: ref.slice(1).split(':')[0], value: ref.split(':').slice(1).join(':'), label: 'إشارة', chars: 1234, truncated: false },
+      ref.endsWith('.env') ? { chars: 0, error: 'ملف محجوب (أسرار/مفاتيح/نسخ قواعد): .env' } : {}));
+    return json({ items, chars: 1234 * items.length, budget: 60000, dropped: 0 });
+  }
   if (p === '/api/speckit/roots') return json({ roots: [{ root: '/home/u/proj', label: 'مشروع', source: 'project', exists: true, has_specs: true, handoff_running: false }] });
   if (p === '/api/speckit/specs') return json({ root: '/home/u/proj', label: 'مشروع', containers: ['specs'], handoff_running: false,
     specs: [{ id: '001-demo', title: 'تجربة', dir: 'specs/001-demo', files: { spec: true, plan: true, tasks: true }, progress: SPEC.progress, next: SPEC.next, warnings: 0 }] });
@@ -105,7 +117,8 @@ async function fetchMock(url, opt) {
   if (/\/context$/.test(p)) return json({ text: 'ctx', chars: 3000, built_at: '2026-12-01T10:00:00', parts: { global_memory: true, knowledge_omitted: [] } });
   if (/\/live$/.test(p)) return json({ detail: 'لا توليد' }, 404);
   if (/\/messages$/.test(p) && method === 'POST') return sse([
-    { type: 'start', user_message_id: 'u1', assistant_message_id: 'a1', tools: true, mode: 'new', name: 'عنوان' },
+    Object.assign({ type: 'start', user_message_id: 'u1', assistant_message_id: 'a1', tools: true, mode: 'new', name: 'عنوان' },
+      body && body.mentions ? { mentions: body.mentions.map(c => ({ ref: '@' + c.kind + (c.value ? ':' + c.value : ''), kind: c.kind, value: c.value, label: 'إشارة', chars: 10, truncated: false })) } : {}),
     { type: 'tool_start', id: 'k1', name: 'read_file', target: 'a.py' },
     { type: 'tool_end', id: 'k1', name: 'read_file', target: 'a.py', ok: true, info: '3 أسطر' },
     { type: 'checkpoint_created', checkpoint_id: 'cp9', root: '/home/u/proj', created_at: 'x' },
@@ -259,6 +272,55 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   $('#chInput').value = 'شخّص'; click($('#chSend')); await wait(150);
   const first = last('POST', /n1\/messages$/);
   check('الوضع المختار يُرسل مع الرسالة', first && first.body.agent_mode === 'debug' && first.body.permission === 'ask' && first.body.root === '/home/u/proj', JSON.stringify(first && first.body));
+
+  // الإشارات (003): إكمال ‎@‎ بلوحة المفاتيح، الشرائح والمعاينة، قائمة ‎+‎، والإرسال بالحقل المنظّم
+  const inp = $('#chInput');
+  const type = v => { inp.value = v; inp.selectionStart = inp.selectionEnd = v.length; inp.dispatchEvent(new w.Event('input', { bubbles: true })); };
+  const key = (k, n) => (n || inp).dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  const menuOpen = () => !!$('#cxMenu') && !$('#cxMenu').classList.contains('hidden');
+  const options = () => $$('#cxMenu .cxIt .cxL').map(n => n.textContent);
+  const posts = () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/messages')).length;
+  const lastPost = () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/messages')).pop();
+  const chipsNow = () => $$('#cxChips .cxChip').map(n => n.querySelector('.cxRef').textContent + (n.classList.contains('err') ? '!' : ''));
+  check('HubContext محمَّل وشرائحه في مربّع الإدخال', !!w.HubContext && !!$('#chBox #cxChips') && w.HubContext.kinds().join() === 'file,folder,git,archive,spec,map');
+  type('راسل a@b.com'); await wait(20);
+  check('البريد ليس إشارة', !menuOpen());
+  type('اقرأ @'); await wait(20);
+  check('@ يفتح قائمة الأنواع الستة', menuOpen() && options().length === 6, options().join());
+  type('اقرأ @fi'); await wait(20);
+  check('الترشيح بالحروف', options().join() === 'ملف', options().join());
+  const sentBefore = posts();
+  key('Enter'); await wait(80);
+  check('Enter يختار النوع ولا يرسل', inp.value === 'اقرأ @file:' && posts() === sentBefore && menuOpen(), inp.value);
+  check('اقتراحات القيم من الخادم', options().join() === 'app.py,util.py,README.md', options().join());
+  type('اقرأ @file:util'); await wait(80);
+  check('البحث يضيّق الاقتراحات', options().join() === 'util.py', options().join());
+  key('Tab'); await wait(30);
+  check('Tab يدرج الإشارة ويغلق القائمة', inp.value === 'اقرأ @file:src/util.py ' && !menuOpen() && posts() === sentBefore, inp.value);
+  type('اقرأ @file:src/util.py و @file:.env'); await wait(80); key('Escape'); await wait(450);
+  check('Esc يغلق القائمة', !menuOpen());
+  const resolves = () => calls.filter(c => c.path === '/api/agent/mentions/resolve').length, r0 = resolves();
+  type('اقرأ @file:src/util.py و @file:.env ثم'); await wait(20); type('اقرأ @file:src/util.py و @file:.env ثم اشرح'); await wait(450);
+  check('كتابة كلام عادي لا تعيد حل الإشارات', r0 > 0 && resolves() === r0, r0 + ' → ' + resolves());
+  type('اقرأ @file:src/util.py و @file:.env'); await wait(20);
+  check('معاينة الشرائح: الحجم والخطأ', chipsNow().join() === '@file:src/util.py,@file:.env!' && $('#cxChips').textContent.includes('1.2k') && $('#cxChips').textContent.includes('محجوب'), chipsNow().join());
+  click($('#cxChips .cxChip.err .cxDel')); await wait(30);
+  check('حذف شريحة مكتوبة يحذفها من النص', !inp.value.includes('.env') && chipsNow().join() === '@file:src/util.py', inp.value);
+  click($('#chAttach')); await wait(20);
+  check('زر + يعرض «رفع ملف…» ثم الأنواع', menuOpen() && options()[0] === 'رفع ملف…' && options().length === 7, options().join());
+  click($$('#cxMenu .cxIt')[3]); await wait(30);
+  check('Git من + يضيف شريحة بلا قيمة', !menuOpen() && chipsNow().includes('@git'), chipsNow().join());
+  click($('#chAttach')); await wait(20); click($$('#cxMenu .cxIt')[2]); await wait(80);
+  check('مجلد من + يفتح حقل بحث باقتراحاته', menuOpen() && !$('#cxQ').classList.contains('hidden') && options().join() === 'src', options().join());
+  key('Enter', $('#cxQ')); await wait(450);
+  check('اختيار القيمة يضيف شريحة منظّمة', !menuOpen() && chipsNow().join() === '@file:src/util.py,@git,@folder:src', chipsNow().join());
+  click($('#chSend')); await wait(200);
+  const withM = lastPost();
+  check('الإرسال يحمل mentions المنظّمة', withM && JSON.stringify(withM.body.mentions) === '[{"kind":"git","value":""},{"kind":"folder","value":"src"}]' && withM.body.text.includes('@file:src/util.py'), JSON.stringify(withM && withM.body));
+  check('الشرائح تُفرَّغ بعد الإرسال', chipsNow().length === 0);
+  check('شرائح الإشارات على رسالة المستخدم', $$('#chMsgs .chUser .cxSent .cxChip .cxRef').map(n => n.textContent).join() === '@git,@folder:src', $$('#chMsgs .cxSent .cxChip').map(n => n.textContent).join());
+  type('بلا إشارات'); click($('#chSend')); await wait(200);
+  check('بلا شرائح لا يُرسل الحقل', !('mentions' in lastPost().body));
 
   // النوافذ القائمة ما زالت تعمل داخل الهيكل الجديد
   click($('#chSettingsBtn')); await wait(80);
