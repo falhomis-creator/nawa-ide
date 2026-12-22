@@ -92,14 +92,14 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_providers tests.test_archive`
 - `bash tests/run_tests.sh`
 
-- [ ] T020 إنشاء `agent/checkpoints.py`: المخزن تحت `data/checkpoints/` (manifest و blobs معنونة بالمحتوى وفهرس وقفل، كتابة ذرّية `0600`)
-- [ ] T021 الالتقاط التلقائي في `agent/executor.py` قبل `tools.apply`: حالة كل ملف أول مرة في الدور، و fail-closed عند تعذّر اللقطة
-- [ ] T022 الالتقاط لدور Claude CLI في `agent/cli_gate.py` قبل السماح لأدوات التعديل، وتسجيل الأوامر المنفَّذة في النقطة
-- [ ] T023 أحداث `checkpoint_created` و `checkpoint_file` على `Job`، وختم النقطة في `_finish` مع `after_sha` و `meta.checkpoint`
-- [ ] T024 حالة كل ملف وعرض الفرق unified diff بين النقطة والقرص (مع الملفات الثنائية والاقتطاع)
-- [ ] T025 الاسترجاع: نقطة أمان `pre-restore` أولاً، ثم استعادة وحذف وإعادة إنشاء، مع `paths` و `dry_run` وإعادة فحص sandbox لكل مسار
-- [ ] T026 مسارات `/api/agent/checkpoints*` (قائمة، تفصيل، فرق، استرجاع، حذف) مع 409 أثناء توليد جارٍ، وحد الاحتفاظ
-- [ ] T027 اختبارات النقاط على مزوّدي HTTP الوهميين و Claude CLI الوهمي (كل معايير AC-3)، ثم بوابة التحقق كاملة
+- [x] T020 إنشاء `agent/checkpoints.py`: المخزن تحت `data/checkpoints/` (manifest و blobs معنونة بالمحتوى وفهرس وقفل، كتابة ذرّية `0600`)
+- [x] T021 الالتقاط التلقائي في `agent/executor.py` قبل `tools.apply`: حالة كل ملف أول مرة في الدور، و fail-closed عند تعذّر اللقطة
+- [x] T022 الالتقاط لدور Claude CLI في `agent/cli_gate.py` قبل السماح لأدوات التعديل، وتسجيل الأوامر المنفَّذة في النقطة
+- [x] T023 أحداث `checkpoint_created` و `checkpoint_file` على `Job`، وختم النقطة في `_finish` مع `after_sha` و `meta.checkpoint`
+- [x] T024 حالة كل ملف وعرض الفرق unified diff بين النقطة والقرص (مع الملفات الثنائية والاقتطاع)
+- [x] T025 الاسترجاع: نقطة أمان `pre-restore` أولاً، ثم استعادة وحذف وإعادة إنشاء، مع `paths` و `dry_run` وإعادة فحص sandbox لكل مسار
+- [x] T026 مسارات `/api/agent/checkpoints*` (قائمة، تفصيل، فرق، استرجاع، حذف) مع 409 أثناء توليد جارٍ، وحد الاحتفاظ
+- [x] T027 اختبارات النقاط على مزوّدي HTTP الوهميين و Claude CLI الوهمي (كل معايير AC-3)، ثم بوابة التحقق كاملة
 
 ## المهمة 4 — فاصل `<think>` للنماذج المتوافقة والمحلية
 

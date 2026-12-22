@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import modes
+from . import checkpoints, modes
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 
 TOOLS_NOTE = ("لديك أدوات قراءة فقط لمشروع المالك المحلي (الجذر: {root}): read_file و list_dir و grep_search و git_readonly. "
@@ -108,7 +108,10 @@ def run_write_tool(job, tools, b: dict, timeout: float) -> tuple:
     else:
         summary["approval"] = "auto"
     try:
+        checkpoints.before_write(job, tools, plan)          # لا لقطة ⇒ لا كتابة
         out, err, info = tools.apply(plan)
+    except checkpoints.CheckpointError as e:
+        return end(str(e), True, "بلا نقطة استرجاع")
     except ptools.ToolError as e:
         return end(str(e), True, str(e))
     except OSError as e:

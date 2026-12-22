@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import modes
+from . import checkpoints, modes
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 from .modes import EDIT_TOOLS, EXEC_ALLOWED
 
@@ -92,6 +92,9 @@ def permission(job, req: dict, timeout: float) -> dict:
     s.update({k: v for k, v in (("diff", plan.get("diff")), ("info", plan.get("info"))) if v})
     if plan.get("command") and name != "Bash":
         s.setdefault("command", plan["command"])
+    unsaved = checkpoints.cli_warning(job, name, plan)           # ملف فوق حد اللقطة: موافقة صريحة مع التنبيه
+    if unsaved:
+        plan["escalate"] = unsaved
     if job.perm == "ask" or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
         if s:
             job.emit({"type": "tool_start", **s, "pending": True})
@@ -108,4 +111,9 @@ def permission(job, req: dict, timeout: float) -> dict:
             return {"behavior": "deny", "message": "أُوقف التوليد قبل الموافقة؛ لم يُنفَّذ الإجراء", "interrupt": True}
     else:
         s["approval"] = "auto"
+    try:
+        checkpoints.before_cli_edit(job, name, plan, approved=bool(unsaved))       # لا لقطة ⇒ لا سماح بالتعديل
+    except checkpoints.CheckpointError as e:
+        s.update(ok=False, info="بلا نقطة استرجاع")
+        return {"behavior": "deny", "message": str(e)}
     return {"behavior": "allow", "updatedInput": inp}

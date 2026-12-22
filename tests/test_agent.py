@@ -21,7 +21,7 @@ HUB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HUB not in sys.path:
     sys.path.insert(0, HUB)
 import project_tools as ptools  # noqa: E402
-from agent import anthropic_loop, approvals, cli_gate, executor, loop, modes  # noqa: E402
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, modes  # noqa: E402
 
 SECRET = "SECRET_TOKEN_123"
 
@@ -35,6 +35,8 @@ class FakeJob:
         self.events, self.blocks, self.tool_calls, self.approvals = [], [], [], {}
         self.cli_tools, self.cli_cwd, self.cli_calls = None, None, {}
         self.agent_mode = ""
+        self.checkpoint = None
+        self.conv, self.asst_mid, self.provider, self.account, self.model = "conv-1", "msg-1", "openai", "openai:x", "m"
 
     def emit(self, ev: dict) -> None:
         ev["i"] = len(self.events)
@@ -640,6 +642,395 @@ class ChatModes(ChatBase):
         self.assertEqual((st, [m["id"] for m in d["modes"]], d["default"]), (200, list(modes.MODES), ""))
         self.assertEqual(set(d["modes"][0]), {"id", "label", "description", "tools", "cli_tools", "permission"})
         self.assertIn("agent_mode", json.loads(self.e.tc.call(server.app, "GET", "/api/chat/config")[1])["settings"])
+
+
+# ══ المهمة 3 — نقاط الاسترجاع ════════════════════════════════════════════════════════════════════════════
+class Checkpoints(Base):
+    """المخزن والالتقاط والفرق والاسترجاع على المنفّذ مباشرة (كائن Job وهمي)."""
+
+    def setUp(self):
+        super().setUp()
+        self.keep = 100
+        self.store = checkpoints.Store(self.dir / "data" / "checkpoints", lambda: self.keep)
+        (self.proj / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+
+    def turn(self, *calls, perm="auto", decide=None):
+        """دور واحد على المنفّذ ⇒ (job، النتائج، ملخص النقطة أو None)."""
+        job = self.job(perm)
+        job.checkpoint = checkpoints.Recorder(self.store, job)
+        tools, _ = self.tools(job)
+        if decide:
+            self.decide_when_asked(job, decide)
+        results, _ = executor.exec_tool_calls(job, tools, list(calls), 15, 30)
+        return job, results, checkpoints.finalize(job)
+
+    def edit(self, path, old, new, cid="e"):
+        return self.call("edit_file", cid, path=path, old_text=old, new_text=new)
+
+    def write(self, path, content, cid="w"):
+        return self.call("write_file", cid, path=path, content=content)
+
+    def tree(self):
+        return {str(f.relative_to(self.proj)): f.read_bytes() for f in sorted(self.proj.rglob("*")) if f.is_file()}
+
+    def test_turn_makes_one_checkpoint_and_restore_is_byte_exact(self):
+        """AC-3.1 و AC-3.4 و AC-3.8 (الأحداث)."""
+        before = self.tree()
+        job, results, cp = self.turn(self.edit("win.txt", "two", "TWO", "c1"), self.write("src/new.py", "x = 1\n", "c2"),
+                                     self.edit("win.txt", "one", "ONE", "c3"))
+        self.assertEqual([r["is_error"] for r in results], [False, False, False])
+        self.assertEqual((self.proj / "win.txt").read_bytes(), b"ONE\r\nTWO\r\n")
+        self.assertEqual((cp["files"], cp["commands"]), (2, 0))
+        ev = [(e["type"], e.get("path"), e.get("existed")) for e in job.events if e["type"].startswith("checkpoint")]
+        self.assertEqual(ev, [("checkpoint_created", None, None), ("checkpoint_file", "win.txt", True), ("checkpoint_file", "src/new.py", False)])
+        first = next(i for i, e in enumerate(job.events) if e["type"] == "checkpoint_created")
+        self.assertLess(first, next(i for i, e in enumerate(job.events) if e["type"] == "tool_end"))       # قبل أول كتابة
+        m = self.store.load(cp["id"])
+        self.assertEqual((m["kind"], m["status"], m["conversation"], m["message_id"], m["root"]),
+                         ("auto", "final", "conv-1", "msg-1", os.path.realpath(self.proj)))
+        self.assertEqual([(f["path"], f["existed"]) for f in m["files"]], [("win.txt", True), ("src/new.py", False)])
+        self.assertEqual(self.store.blob(self.store.ws_dir(str(self.proj)), m["files"][0]["sha"]), b"one\r\ntwo\r\n")       # حالة ما قبل الدور، مرة واحدة
+        self.assertIsNotNone(m["files"][0]["after_sha"])
+        self.assertEqual([f["status"] for f in self.store.status(cp["id"])["files"]], ["modified", "created"])
+        r = self.store.restore(cp["id"])
+        self.assertEqual((r["restored"], r["deleted"], r["recreated"], r["skipped"]), (["win.txt"], ["src/new.py"], [], []))
+        self.assertEqual(self.tree(), before)
+        self.assertEqual([f["status"] for f in self.store.status(cp["id"])["files"]], ["unchanged", "unchanged"])
+
+    def test_restore_can_be_undone_through_the_safety_checkpoint(self):
+        """AC-3.2 و FR-307."""
+        _, _, cp = self.turn(self.edit("win.txt", "two", "TWO"), self.write("new.txt", "جديد\n", "c2"))
+        after = self.tree()
+        dry = self.store.restore(cp["id"], dry_run=True)
+        self.assertEqual((dry["restored"], dry["deleted"], dry["safety_checkpoint"], self.tree() == after), (["win.txt"], ["new.txt"], None, True))
+        self.assertEqual(len(self.store.list()), 1)                                # المعاينة لا تنشئ نقطة أمان
+        r = self.store.restore(cp["id"])
+        safety = self.store.load(r["safety_checkpoint"])
+        self.assertEqual((safety["kind"], safety["restored_from"], safety["status"]), ("pre-restore", cp["id"], "final"))
+        self.assertNotEqual(self.tree(), after)
+        undo = self.store.restore(safety["id"])
+        self.assertEqual((undo["restored"], undo["recreated"]), (["win.txt"], ["new.txt"]))
+        self.assertEqual(self.tree(), after)
+        self.assertEqual(self.store.restore(safety["id"])["safety_checkpoint"], None)          # لا شيء يتغير ⇒ لا نقطة جديدة
+        (self.proj / "win.txt").unlink()                                           # حُذف لاحقاً ⇒ يُعاد إنشاؤه
+        self.assertEqual(self.store.restore(cp["id"], paths=["win.txt"])["recreated"], ["win.txt"])
+        self.assertEqual((self.proj / "win.txt").read_bytes(), b"one\r\ntwo\r\n")
+
+    def test_no_edits_means_no_checkpoint(self):
+        """AC-3.3 والحالتان الحدّيتان: رفض التعديل الأول، ودور أوامر فقط."""
+        job, _, cp = self.turn(self.call("read_file", path="README.md"), self.call("run_command", "c2", command="echo hi"))
+        self.assertEqual((cp, [e for e in job.events if e["type"].startswith("checkpoint")], self.store.list()), (None, [], []))
+        job, results, cp = self.turn(self.edit("win.txt", "two", "TWO"), perm="ask", decide="reject")
+        self.assertEqual((results[0]["is_error"], cp, self.store.list()), (True, None, []))
+        self.assertFalse((self.dir / "data").exists())                             # لا شيء على القرص إطلاقاً
+        job = self.job("auto")                                                     # النقاط معطّلة من الإعدادات: التعديل يمر بلا لقطة
+        tools, _ = self.tools(job)
+        executor.exec_tool_calls(job, tools, [self.write("plain.txt", "x")], 15, 30)
+        self.assertEqual(((self.proj / "plain.txt").read_text(), checkpoints.finalize(job)), ("x", None))
+
+    def test_snapshot_failure_blocks_the_write(self):
+        """AC-3.5 — fail-closed."""
+        with mock.patch.object(checkpoints.Store, "put_blob", side_effect=OSError(28, "No space left on device")):
+            job, results, cp = self.turn(self.edit("win.txt", "two", "TWO"), self.write("new.txt", "x", "c2"))
+        self.assertTrue(results[0]["is_error"])
+        self.assertIn("نقطة الاسترجاع", results[0]["content"])
+        self.assertEqual((self.proj / "win.txt").read_bytes(), b"one\r\ntwo\r\n")
+        self.assertEqual(job.tool_calls[0]["ok"], False)
+        self.assertFalse(results[1]["is_error"])                                   # ملف جديد لا محتوى له يُحفظ: لقطته «لم يكن موجوداً»
+        self.assertEqual([f["path"] for f in self.store.load(cp["id"])["files"]], ["new.txt"])
+        with mock.patch.object(checkpoints.Store, "create", side_effect=OSError(13, "Permission denied")):
+            job, results, cp = self.turn(self.write("other.txt", "x"))
+        self.assertEqual((results[0]["is_error"], cp, (self.proj / "other.txt").exists()), (True, None, False))
+
+    def test_restore_rechecks_the_sandbox(self):
+        """AC-3.6 و G-04: رابط رمزي، مسار حساس، خارج الجذر، manifest معبوث به — يُتخطى بسبب، ولا كتابة خارج الجذر."""
+        _, _, cp = self.turn(self.edit("win.txt", "two", "TWO"), self.edit("README.md", "# مشروع", "# آخر", "c2"))
+        outside = self.dir / "outside.txt"
+        (self.proj / "win.txt").unlink()
+        os.symlink(outside, self.proj / "win.txt")
+        m = self.store.load(cp["id"])
+        sha = m["files"][0]["sha"]
+        m["files"] += [{"path": ".env", "existed": True, "sha": sha}, {"path": "../outside.txt", "existed": True, "sha": sha},
+                       {"path": ".git/config", "existed": False}, {"path": "src/app.py", "existed": True, "sha": "0" * 64},
+                       {"path": "src/x.py", "existed": True, "sha": "../../../../etc/passwd"}]
+        self.store.save(m)
+        r = self.store.restore(cp["id"])
+        self.assertEqual(r["restored"], ["README.md"])
+        self.assertEqual(sorted(x["path"] for x in r["skipped"]), sorted(["win.txt", ".env", "../outside.txt", ".git/config", "src/app.py", "src/x.py"]))
+        self.assertTrue(all(x["reason"] for x in r["skipped"]))
+        self.assertEqual(outside.read_text(), f"outside {SECRET}\n")
+        self.assertEqual((self.proj / ".env").read_text(), f"API_KEY={SECRET}\n")
+        self.assertEqual((self.proj / "README.md").read_text(), "# مشروع\n")
+        statuses = {f["path"]: f["status"] for f in self.store.status(cp["id"])["files"]}
+        self.assertEqual((statuses["win.txt"], statuses[".env"], statuses["README.md"]), ("blocked", "blocked", "unchanged"))
+        # الأسرار لا تدخل المخزن أصلاً: الكتابة على ملف حساس تُرفض قبل اللقطة
+        job, results, cp2 = self.turn(self.write(".env", "API_KEY=x"))
+        self.assertEqual((results[0]["is_error"], cp2), (True, None))
+        blobs = [f.read_bytes() for f in (self.dir / "data").rglob("*") if f.is_file()]
+        self.assertFalse(any(SECRET.encode() in b for b in blobs))
+        for bad in ("../x", "cp_1", "", None, "cp_20260101T000000_zzzzzz"):
+            with self.assertRaises(checkpoints.CheckpointError):
+                self.store.load(bad)
+        with self.assertRaises(checkpoints.CheckpointError) as cx:
+            self.store.load("cp_20260101T000000_abcdef")
+        self.assertEqual(cx.exception.status, 404)
+
+    def test_safety_checkpoint_failure_cancels_the_restore(self):
+        """G-07 — لا نقطة أمان ⇒ لا استرجاع؛ ومجلد محذوف ⇒ رفض واضح."""
+        _, _, cp = self.turn(self.edit("win.txt", "two", "TWO"))
+        with mock.patch.object(checkpoints.Store, "create", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(checkpoints.CheckpointError) as cx:
+                self.store.restore(cp["id"])
+        self.assertEqual((cx.exception.status, (self.proj / "win.txt").read_bytes()), (409, b"one\r\nTWO\r\n"))
+        shutil.rmtree(self.proj)
+        with self.assertRaises(checkpoints.CheckpointError) as cx:
+            self.store.restore(cp["id"])
+        self.assertEqual(cx.exception.status, 409)
+
+    def test_diff_and_status_per_file(self):
+        """FR-305: الفرق بين النقطة والقرص، والملفات الثنائية، والاقتطاع."""
+        (self.proj / "big.txt").write_text("".join(f"line {i}\n" for i in range(6000)))
+        (self.proj / "gone.txt").write_text("سيُحذف\n")
+        _, _, cp = self.turn(self.edit("win.txt", "two", "TWO", "c1"), self.write("new.txt", "جديد\n", "c2"), self.write("gone.txt", "سيُحذف!\n", "c3"),
+                             self.write("same.txt", "", "c4"), self.write("big.txt", "".join(f"LINE {i}\n" for i in range(6000)), "c5"),
+                             self.write("img.bin", "placeholder", "c6"))
+        (self.proj / "gone.txt").unlink()
+        (self.proj / "same.txt").unlink()
+        (self.proj / "img.bin").write_bytes(b"\x89PNG\x00\x01\x02")
+        d = {f["path"]: f for f in self.store.diff(cp["id"])["files"]}
+        self.assertEqual({k: v["status"] for k, v in d.items()},
+                         {"win.txt": "modified", "new.txt": "created", "gone.txt": "missing", "same.txt": "unchanged", "big.txt": "modified", "img.bin": "created"})
+        self.assertIn("-two", d["win.txt"]["diff"])
+        self.assertIn("+TWO", d["win.txt"]["diff"])
+        self.assertEqual((d["win.txt"]["plus"], d["win.txt"]["minus"]), (1, 1))
+        self.assertIn("+جديد", d["new.txt"]["diff"])
+        self.assertIn("-سيُحذف", d["gone.txt"]["diff"])
+        self.assertEqual((d["same.txt"]["diff"], d["img.bin"]["binary"], d["img.bin"]["diff"], d["big.txt"]["truncated"]), ("", True, "", True))
+        one = self.store.diff(cp["id"], "win.txt")["files"]
+        self.assertEqual([f["path"] for f in one], ["win.txt"])
+        with self.assertRaises(checkpoints.CheckpointError) as cx:
+            self.store.diff(cp["id"], "nope.txt")
+        self.assertEqual(cx.exception.status, 404)
+        self.assertEqual((self.proj / "win.txt").read_bytes(), b"one\r\nTWO\r\n")              # الفرق قراءة فقط
+
+    def test_restore_goes_back_to_before_that_turn(self):
+        """OD-002.6: استرجاع نقطة قديمة يشمل ما لمسته الأدوار اللاحقة، مع إمكان اختيار ملفات."""
+        start = self.tree()
+        _, _, cp1 = self.turn(self.edit("win.txt", "two", "TWO"))
+        _, _, cp2 = self.turn(self.edit("win.txt", "one", "ONE", "c1"), self.edit("README.md", "# مشروع", "# ثانٍ", "c2"), self.write("t2.txt", "x", "c3"))
+        after2 = self.tree()
+        only = self.store.restore(cp1["id"], paths=["README.md", "nope.txt"], dry_run=True)
+        self.assertEqual((only["restored"], only["skipped"], only["includes"]), (["README.md"], [{"path": "nope.txt", "reason": "ليس في هذه النقطة"}], [cp2["id"]]))
+        r = self.store.restore(cp2["id"])                                          # الأحدث وحدها: ما قبل الدور الثاني
+        self.assertEqual((sorted(r["restored"]), r["deleted"], r["includes"]), (["README.md", "win.txt"], ["t2.txt"], []))
+        self.assertEqual((self.proj / "win.txt").read_bytes(), b"one\r\nTWO\r\n")
+        self.store.restore(r["safety_checkpoint"])
+        self.assertEqual(self.tree(), after2)
+        r = self.store.restore(cp1["id"])                                          # الأقدم: ما قبل الدور الأول، ويشمل ملفات الثاني
+        self.assertEqual((sorted(r["restored"]), r["deleted"], r["includes"]), (["README.md", "win.txt"], ["t2.txt"], [cp2["id"]]))
+        self.assertEqual(self.tree(), start)
+        kinds = [c["kind"] for c in self.store.list(root=str(self.proj))]
+        self.assertEqual((kinds.count("auto"), kinds.count("pre-restore")), (2, 3))
+        self.assertEqual(self.store.list(conversation="other"), [])
+        self.assertEqual(len(self.store.list(conversation="conv-1")), 5)
+
+    def test_commands_are_recorded_not_snapshotted(self):
+        """FR-309 و OD-002.5."""
+        job, _, cp = self.turn(self.call("run_command", "c1", command="npm test"), self.write("a.txt", "x", "c2"),
+                               self.call("run_command", "c3", command="git push --force origin main"), self.call("run_command", "c4", command="echo done"))
+        self.assertEqual((cp["files"], cp["commands"], self.ran), (1, 2, ["npm test", "echo done"]))
+        m = self.store.load(cp["id"])
+        self.assertEqual([c["command"] for c in m["commands"]], ["npm test", "echo done"])           # المرفوض لم يُنفَّذ فلا يُسجَّل
+        self.assertEqual(self.store.list()[0]["commands"], 2)
+
+    def test_storage_is_private_and_retention_prunes(self):
+        """FR-310 و OD-002.7."""
+        _, _, cp = self.turn(self.edit("win.txt", "two", "TWO"))
+        base = self.dir / "data" / "checkpoints"
+        ws = self.store.ws_dir(str(self.proj))
+        self.assertEqual(sorted(p.name for p in ws.iterdir() if not p.name.endswith(".lock")), ["blobs", "cp", "index.json", "workspace.json"])
+        for f in [p for p in base.rglob("*") if p.is_file() and not p.name.endswith(".lock")]:
+            self.assertEqual(os.stat(f).st_mode & 0o777, 0o600, f)
+        self.assertEqual([p.name for p in base.rglob(".tmp-*")], [])
+        self.assertEqual(json.loads((ws / "index.json").read_text())["items"][0]["id"], cp["id"])
+        (ws / "index.json").write_text("{broken")                                  # فهرس تالف: يُعاد بناؤه من الـ manifests
+        self.assertEqual([c["id"] for c in self.store.list()], [cp["id"]])
+        self.keep = 3
+        ids = [cp["id"]]
+        for i in range(4):
+            for b in (ws / "blobs").glob("*/*"):
+                os.utime(b, (time.time() - 7200,) * 2)                             # أقدم من مهلة التنظيف
+            ids.append(self.turn(self.write(f"f{i}.txt", "x"), self.edit("win.txt", "one" if i == 0 else f"v{i - 1}", f"v{i}", "c2"))[2]["id"])
+        self.assertEqual([c["id"] for c in self.store.list()], ids[:1:-1])         # آخر ثلاث فقط
+        with self.assertRaises(checkpoints.CheckpointError):
+            self.store.load(ids[0])
+        used = {f["sha"] for c in self.store.list() for f in self.store.load(c["id"])["files"] if f.get("sha")}
+        old = {b.name for b in (ws / "blobs").glob("*/*") if time.time() - b.stat().st_mtime > 3600}
+        self.assertLessEqual(old, used)                                            # محتوى النقاط المحذوفة أزيل
+        self.assertEqual(self.store.delete(ids[-1]), {"deleted": True})
+        self.assertEqual(len(self.store.list()), 2)
+
+    def test_cli_gate_captures_before_allowing_edits(self):
+        """FR-302 لدور Claude CLI: اللقطة قبل السماح، وتسجيل Bash، وملف فوق الحد يحتاج موافقة صريحة."""
+        job = self.job("auto")
+        job.provider, job.cli_cwd = "cli", os.path.realpath(self.proj)
+        job.cli_tools = ptools.ProjectTools(job.cli_cwd)
+        job.checkpoint = checkpoints.Recorder(self.store, job)
+        self.assertEqual(job.checkpoint.limit, checkpoints.CLI_MAX_BYTES)
+        ask = lambda name, tid, **inp: cli_gate.permission(job, {"tool_name": name, "input": inp, "tool_use_id": tid}, 30)  # noqa: E731
+        self.assertEqual(ask("Bash", "t0", command="npm test")["behavior"], "allow")
+        self.assertEqual(self.store.list(), [])                                    # أمر وحده لا ينشئ نقطة
+        self.assertEqual(ask("Edit", "t1", file_path=str(self.proj / "win.txt"), old_string="two", new_string="TWO")["behavior"], "allow")
+        self.assertEqual(ask("Write", "t2", file_path=str(self.proj / "made.txt"), content="x")["behavior"], "allow")
+        self.assertEqual(ask("Write", "t3", file_path=str(self.proj / ".env"), content="x")["behavior"], "deny")
+        (self.proj / "win.txt").write_bytes(b"one\r\nTWO\r\n")                     # claude يكتب بعد السماح
+        (self.proj / "made.txt").write_text("x")
+        cp = checkpoints.finalize(job)
+        self.assertEqual((cp["files"], cp["commands"]), (2, 1))
+        self.assertEqual([e["path"] for e in job.events if e["type"] == "checkpoint_file"], ["win.txt", "made.txt"])
+        r = self.store.restore(cp["id"])
+        self.assertEqual((r["restored"], r["deleted"], (self.proj / "win.txt").read_bytes()), (["win.txt"], ["made.txt"], b"one\r\ntwo\r\n"))
+        with mock.patch.object(checkpoints.Store, "put_blob", side_effect=OSError(5, "Input/output error")):
+            job2 = self.job("auto")
+            job2.cli_cwd, job2.cli_tools, job2.checkpoint = job.cli_cwd, job.cli_tools, checkpoints.Recorder(self.store, job2)
+            r = cli_gate.permission(job2, {"tool_name": "Edit", "input": {"file_path": str(self.proj / "win.txt"), "old_string": "one", "new_string": "1"},
+                                           "tool_use_id": "t9"}, 30)
+        self.assertEqual(r["behavior"], "deny")
+        self.assertIn("نقطة الاسترجاع", r["message"])
+        # ملف أكبر من الحد: يُصعَّد إلى المالك مع التنبيه؛ بموافقته يمر ويُسجَّل «بلا لقطة»، وبرفضه لا يمر
+        for decision, behavior in (("reject", "deny"), ("approve", "allow")):
+            job3 = self.job("auto")
+            job3.cli_cwd, job3.cli_tools, job3.checkpoint = job.cli_cwd, job.cli_tools, checkpoints.Recorder(self.store, job3, limit=4)
+            seen = self.decide_when_asked(job3, decision)
+            r = cli_gate.permission(job3, {"tool_name": "Write", "input": {"file_path": str(self.proj / "win.txt"), "content": "x"}, "tool_use_id": "t"}, 30)
+            self.assertEqual(r["behavior"], behavior)
+            self.assertIn("بلا نقطة استرجاع", seen["escalate"])
+        cp3 = checkpoints.finalize(job3)
+        self.assertEqual(self.store.load(cp3["id"])["files"][0]["skipped"], "too_large")
+        self.assertEqual(self.store.restore(cp3["id"])["skipped"][0]["path"], "win.txt")
+
+
+class ChatCheckpoints(ChatBase):
+    """من طرف إلى طرف: مزوّد وهمي ⇒ Chat ⇒ نقطة ⇒ مسارات ‎/api/agent/checkpoints‎."""
+
+    def app(self):
+        from fastapi import FastAPI
+        from agent import routes
+        app = FastAPI()
+        app.include_router(routes.build_router(self.chat))
+        return app
+
+    def http(self, app, method, path, body=None, query=""):
+        st, raw = self.e.tc.call(app, method, path, json.dumps(body) if body is not None else b"", query)
+        return st, json.loads(raw or b"null")
+
+    def edit_turn(self, uid=None, **body):
+        fp = self.e.fp
+        edit = {"path": "README.md", "old_text": "# مشروع", "new_text": "# معدَّل"}
+        s, ref = self.account("openai", [fp.oa_tools(("c1", "edit_file", edit), ("c2", "write_file", {"path": "made.txt", "content": "جديد\n"}),
+                                                     ("c3", "run_command", {"command": "npm test"})), fp.oa_text("تم")])
+        uid = uid or self.conv()
+        return uid, self.send(uid, account=ref, model="m-a", permission="auto", **body)
+
+    def test_checkpoint_events_meta_and_routes(self):
+        """AC-3.8 والمسارات."""
+        uid, j = self.edit_turn(agent_mode="agent")
+        self.assertIsNone(j.error)
+        types = [e["type"] for e in j.events]
+        self.assertEqual((types.count("checkpoint_created"), types.count("checkpoint_file")), (1, 2))
+        self.assertLess(types.index("checkpoint_created"), types.index("done"))
+        a = self.rows(uid)[1]
+        cid = a["meta"]["checkpoint"]["id"]
+        self.assertEqual(a["meta"]["checkpoint"], {"id": cid, "files": 2, "commands": 1})
+        self.assertTrue(str(self.chat.checkpoints.base).startswith(str(self.dir)))
+        app = self.app()
+        st, d = self.http(app, "GET", "/api/agent/checkpoints", query=f"conversation={uid}")
+        self.assertEqual((st, [(i["id"], i["files"], i["commands"], i["message_id"], i["agent_mode"]) for i in d["items"]]), (200, [(cid, 2, 1, a["id"], "agent")]))
+        self.assertEqual(self.http(app, "GET", "/api/agent/checkpoints", query="conversation=none")[1], {"items": []})
+        st, d = self.http(app, "GET", f"/api/agent/checkpoints/{cid}")
+        self.assertEqual((st, [(f["path"], f["status"]) for f in d["files"]], d["commands"][0]["command"]), (200, [("README.md", "modified"), ("made.txt", "created")], "npm test"))
+        st, d = self.http(app, "GET", f"/api/agent/checkpoints/{cid}/diff", query="path=README.md")
+        self.assertEqual((st, len(d["files"])), (200, 1))
+        self.assertIn("+# معدَّل", d["files"][0]["diff"])
+        st, d = self.http(app, "POST", f"/api/agent/checkpoints/{cid}/restore", {"dry_run": True})
+        self.assertEqual((st, d["restored"], d["deleted"], (self.proj / "README.md").read_text()), (200, ["README.md"], ["made.txt"], "# معدَّل\n"))
+        # AC-3.7: توليد جارٍ على المجلد نفسه ⇒ 409 (والمعاينة تبقى متاحة)
+        self.chat.jobs["busy"] = SimpleNamespace(done=False, tools_root=str(self.proj))
+        st, d = self.http(app, "POST", f"/api/agent/checkpoints/{cid}/restore", {})
+        self.assertEqual((st, (self.proj / "README.md").read_text()), (409, "# معدَّل\n"))
+        self.assertEqual(self.http(app, "POST", f"/api/agent/checkpoints/{cid}/restore", {"dry_run": True})[0], 200)
+        self.chat.jobs["busy"].done = True
+        st, d = self.http(app, "POST", f"/api/agent/checkpoints/{cid}/restore", {"paths": ["README.md"]})
+        self.assertEqual((st, d["restored"], d["deleted"], (self.proj / "README.md").read_text(), (self.proj / "made.txt").exists()),
+                         (200, ["README.md"], [], "# مشروع\n", True))
+        st, undo = self.http(app, "POST", f"/api/agent/checkpoints/{d['safety_checkpoint']}/restore", {})
+        self.assertEqual((st, (self.proj / "README.md").read_text()), (200, "# معدَّل\n"))
+        for method, path, body, want in (("GET", "/api/agent/checkpoints/cp_20260101T000000_abcdef", None, 404), ("GET", "/api/agent/checkpoints/bad", None, 400),
+                                         ("POST", f"/api/agent/checkpoints/{cid}/restore", {"paths": "README.md"}, 400),
+                                         ("GET", f"/api/agent/checkpoints/{cid}/diff", None, 200)):
+            self.assertEqual(self.http(app, method, path, body)[0], want, path)
+        self.assertEqual(self.http(app, "DELETE", f"/api/agent/checkpoints/{cid}"), (200, {"deleted": True}))
+        self.assertEqual(self.http(app, "GET", f"/api/agent/checkpoints/{cid}")[0], 404)
+        self.assertEqual(self.ran, ["npm test"])
+
+    def test_read_only_turn_and_disabled_setting_leave_no_checkpoint(self):
+        s, ref = self.account("openai", [self.e.fp.oa_tools(("c1", "read_file", {"path": "README.md"})), self.e.fp.oa_text("تم")])
+        uid = self.conv()
+        j = self.send(uid, account=ref, model="m-a", permission="read")
+        self.assertEqual(([e for e in j.events if e["type"].startswith("checkpoint")], "checkpoint" in self.rows(uid)[1]["meta"]), ([], False))
+        self.assertFalse(self.chat.checkpoints.base.exists())
+        self.assertEqual(self.chat.save_settings({"checkpoints": False, "checkpoint_keep": "7"})["checkpoint_keep"], 7)
+        uid, j = self.edit_turn()
+        self.assertEqual(((self.proj / "README.md").read_text(), "checkpoint" in self.rows(uid)[1]["meta"], self.chat.checkpoints.list()), ("# معدَّل\n", False, []))
+        with self.assertRaises(self.e.am.ArchiveError):
+            self.chat.save_settings({"checkpoint_keep": "many"})
+
+    def test_anthropic_and_gemini_turns_checkpoint_too(self):
+        tc, fp = self.e.tc, self.e.fp
+        edit = {"path": "README.md", "old_text": "# مشروع", "new_text": "# معدَّل"}
+        self.chat.set_api_key("sk-ant-api03-TESTONLYNOTAKEY0000")
+        client = tc.ScriptClient(lambda kw, n: tc.tool_round(n, "edit_file", edit) if n % 2 else tc.text_round("تم"))
+        self.chat._client = lambda: (tc.FakeAnthropic, client)
+        s, ref = self.account("gemini", [{"sse": [fp.gm({"functionCall": {"name": "edit_file", "args": edit}, "thoughtSignature": "S"}, finish="STOP")]},
+                                         {"sse": [fp.gm({"text": "تم"}, finish="STOP")]}])
+        for name, body in (("api", {"provider": "api", "model": "opus"}), ("gemini", {"account": ref, "model": "m-a"})):
+            with self.subTest(name):
+                (self.proj / "README.md").write_text("# مشروع\n")
+                uid = self.conv()
+                j = self.send(uid, permission="auto", **body)
+                self.assertIsNone(j.error)
+                cp = self.rows(uid)[1]["meta"]["checkpoint"]
+                self.assertEqual((cp["files"], (self.proj / "README.md").read_text()), (1, "# معدَّل\n"))
+                self.assertEqual(self.chat.checkpoints.restore(cp["id"])["restored"], ["README.md"])
+                self.assertEqual((self.proj / "README.md").read_text(), "# مشروع\n")
+
+    def test_cli_turn_checkpoints_through_the_permission_gate(self):
+        """AC-3.9 — claude الوهمي يطلب إذن Edit و Write و Bash؛ اللوحة تلتقط قبل السماح."""
+        os.environ["FAKE_CLAUDE_PERM"] = json.dumps([
+            {"name": "Edit", "input": {"file_path": str(self.proj / "README.md"), "old_string": "# مشروع", "new_string": "# معدَّل"}},
+            {"name": "Write", "input": {"file_path": str(self.proj / "made.txt"), "content": "x"}},
+            {"name": "Bash", "input": {"command": "npm test"}}])
+        self.addCleanup(os.environ.pop, "FAKE_CLAUDE_PERM", None)
+        uid = self.conv()
+        j = self.send(uid, provider="cli", model="opus", permission="auto", agent_mode="agent")
+        self.assertIsNone(j.error)
+        m = self.rows(uid)[1]["meta"]
+        self.assertEqual((m["checkpoint"]["files"], m["checkpoint"]["commands"], m["agent_mode"]), (2, 1, "agent"))
+        self.assertEqual([e["path"] for e in j.events if e["type"] == "checkpoint_file"], ["README.md", "made.txt"])
+        (self.proj / "README.md").write_text("# معدَّل\n")                          # ما كان claude الحقيقي سيكتبه بعد السماح
+        (self.proj / "made.txt").write_text("x")
+        r = self.chat.checkpoints.restore(m["checkpoint"]["id"])
+        self.assertEqual((r["restored"], r["deleted"], (self.proj / "README.md").read_text()), (["README.md"], ["made.txt"], "# مشروع\n"))
+
+    def test_checkpoint_routes_sit_behind_the_local_guard(self):
+        import server
+        call = self.e.tc.call
+        self.assertEqual(call(server.app, "POST", "/api/agent/checkpoints/cp_20260101T000000_abcdef/restore", "{}")[0], 403)       # بلا ترويسة اللوحة
+        self.assertEqual(call(server.app, "DELETE", "/api/agent/checkpoints/cp_20260101T000000_abcdef")[0], 403)
+        self.assertEqual(call(server.app, "POST", "/api/agent/checkpoints/cp_20260101T000000_abcdef/restore", "{}", headers=self.e.tc.HUBH)[0], 404)
+        st, body = call(server.app, "GET", "/api/agent/checkpoints")
+        self.assertEqual((st, json.loads(body)), (200, {"items": []}))
+        self.assertTrue(str(server._chat_router.chat.checkpoints.base).startswith(str(server.DATA_DIR)))
 
 
 if __name__ == "__main__":

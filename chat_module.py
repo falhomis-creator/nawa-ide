@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, cli_gate, executor, loop, modes
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, modes
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
@@ -87,6 +87,8 @@ DEFAULT_SETTINGS = {
     "api_permission": "read",         # مستوى الصلاحية الافتراضي للمحادثات الجديدة: off | read | ask | auto
     "api_env": "wsl",                 # بيئة run_command الافتراضية: wsl | windows
     "agent_mode": "",                 # وضع الوكيل الافتراضي للمحادثات الجديدة: ask | plan | agent | debug، أو فارغ = بلا وضع
+    "checkpoints": True,              # نقطة استرجاع تلقائية قبل أول تعديل ملف في الدور (agent/checkpoints.py)
+    "checkpoint_keep": 100,           # آخر كم نقطة تبقى لكل مجلد مشروع
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
 }
@@ -366,6 +368,7 @@ class Job:
         self.prev_meta: Optional[dict] = None
         self.perm = "off"               # مستوى صلاحية أدوات API: off | read | ask | auto
         self.agent_mode = ""            # وضع الوكيل (agent/modes.py): ask | plan | agent | debug، أو فارغ = بلا وضع
+        self.checkpoint = None          # مسجّل نقطة الاسترجاع لهذا الدور (agent/checkpoints.py) أو None إن عُطّلت
         self.env = "wsl"                # بيئة run_command
         self.approvals: dict = {}       # approval_id ⇒ {"event", "decision"} (Ask: انتظار المالك)
         self.cli_cwd: Optional[str] = None      # مجلد عمل عملية claude
@@ -466,6 +469,7 @@ class Chat:
         self.ctx_dir = self.data_dir / "tmp" / "chat-context"
         self.cwd = self.data_dir / "chat-cwd"
         self.trash_dir = self.data_dir / "trash"
+        self.checkpoints = checkpoints.Store(self.data_dir / "checkpoints", lambda: self.settings()["checkpoint_keep"])
         self.claude_finder = claude_finder
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -519,7 +523,7 @@ class Chat:
                 self.check_model(v)
             if k == "effort" and v not in EFFORTS:
                 raise ArchiveError("مستوى جهد غير معروف")
-            if k in ("tools", "auto_memory", "api_tools", "auto_fallback"):
+            if k in ("tools", "auto_memory", "api_tools", "auto_fallback", "checkpoints"):
                 v = bool(v)
             if k == "api_tools_root":
                 v = str(v or "").strip().strip('"')
@@ -531,6 +535,11 @@ class Chat:
                 raise ArchiveError("بيئة غير معروفة")
             if k == "agent_mode":
                 v = self._check_mode(v)
+            if k == "checkpoint_keep":
+                try:
+                    v = max(1, min(1000, int(v)))
+                except (TypeError, ValueError):
+                    raise ArchiveError("checkpoint_keep: رقم غير صالح")
             if k == "api_cmd_timeout":
                 try:
                     v = max(1, min(ptools.CMD_TIMEOUT_MAX, int(v)))
@@ -1343,6 +1352,7 @@ class Chat:
     def _launch(self, job: Job, conv, ctx: dict, rows: list, user_content: list, tools: bool, st: dict,
                 ws: Optional[dict] = None) -> Job:
         job.tools, job.agent_mode = tools, (ws or {}).get("agent_mode", "")
+        job.checkpoint = checkpoints.Recorder(self.checkpoints, job) if st["checkpoints"] else None
         if job.provider == "cli":
             ws = ws or {"permission": "read" if tools else "off", "env": "wsl", "root": st["api_tools_root"]}
             job.perm = ws["permission"] if tools else "off"
@@ -1915,6 +1925,9 @@ class Chat:
             meta.update(tools_root=job.tools_root, permission=job.perm, env="wsl", cwd=job.cli_cwd)
         if job.agent_mode:
             meta["agent_mode"] = job.agent_mode
+        cp = (job.prev_meta or {}).get("checkpoint") or checkpoints.finalize(job)       # الاستئناف يبقي نقطة الرد الأولى (استرجاعها يشمل ما بعدها)
+        if cp:
+            meta["checkpoint"] = cp
         if job.warnings:
             meta["warnings"] = job.warnings
         if job.provider == "api" and job.prefix_hash and job.mode != "continue":
