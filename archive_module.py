@@ -100,7 +100,9 @@ MIGRATIONS_CHAT = {
     "conversations": [("origin", "TEXT NOT NULL DEFAULT 'export'"), ("cli_session_id", "TEXT"), ("cli_synced_seq", "INTEGER"),
                       ("provider", "TEXT"), ("model", "TEXT"), ("effort", "TEXT"), ("context_json", "TEXT"),
                       ("memory_synced_at", "TEXT"), ("workspace_json", "TEXT"),
-                      ("cli_cwd", "TEXT")],          # مجلد عمل جلسة CLI (--resume مرتبط بالمجلد)
+                      ("cli_cwd", "TEXT"),           # مجلد عمل جلسة CLI (--resume مرتبط بالمجلد)
+                      ("account", "TEXT"),           # مرجع الحساب المختار: ‎provider:id‎ (providers/registry.py)
+                      ("cli_account", "TEXT")],      # حساب جلسة CLI (الجلسات محفوظة داخل CLAUDE_CONFIG_DIR الحساب)
     "messages": [("meta_json", "TEXT")],
     "project_memories": [("edited_at", "TEXT")],          # مُعدَّلة يدوياً/تلقائياً ⇒ الاستيراد لا يكتب فوقها
     "memory_files": [("edited_at", "TEXT")],

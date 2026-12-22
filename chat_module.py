@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """المحادثة داخل Claude Hub — بديل Claude Desktop للنقاش اليومي، فوق قاعدة «أرشيف كلود» نفسها (archive.db).
 
-مزودان:
+المزوّدون (الحسابات والمحوّلات في حزمة providers/؛ والمرجع ‎account = provider:id‎):
+  • openai و gemini: أي واجهة متوافقة مع OpenAI، و Gemini مباشرة — عبر providers/agent.py بأدوات هذا الملف وموافقاته نفسها.
   • cli (الافتراضي): ‎claude -p --input-format/--output-format stream-json --include-partial-messages‎ على الاشتراك الحالي
     (ANTHROPIC_API_KEY يُحذف من بيئته)، ومجلد عمله (cwd) هو مجلد المشروع المختار مترجماً إلى مسار WSL (أو ‎data/chat-cwd‎
     المحايد إن لم يوجد)، و --strict-mcp-config. مستوى الصلاحية من مساحة عمل المحادثة نفسها (workspace_json، مشتركة مع API):
@@ -37,6 +38,11 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
+from providers import agent
+from providers.base import (CLI_DEFAULT, LEGACY_API, MODEL_RE as ANY_MODEL_RE, PROVIDERS, SWITCHABLE, Account, ProviderError,
+                            TurnRequest, canonical_only)
+from providers.registry import Registry
+from providers.router import Router
 
 try:
     from fastapi import APIRouter, HTTPException, Request
@@ -50,7 +56,6 @@ MODEL_LABELS = [("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5"), ("haiku", "Haiku
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-PROVIDERS = ("cli", "api")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$")
 READ_TOOLS = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 # CLI تنفيذي (ask / auto): أدوات Claude Code الكاملة؛ كل ما يحتاج إذناً يصل إلى Claude Hub عبر ‎--permission-prompt-tool stdio‎
@@ -78,8 +83,11 @@ MAX_MEMORY_BYTES = 2 * 1024 * 1024
 API_MAX_TOKENS = 64000
 STRIP_ENV = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_EFFORT", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
              "ANTHROPIC_AUTH_TOKEN")
+STRIP_ENV_ACCOUNT = ("CLAUDE_CODE_OAUTH_TOKEN",)      # يتقدم على ملف اعتماد المجلد: يُحذف لحساب إضافي وإلا عمل بحساب آخر
 DEFAULT_SETTINGS = {
-    "provider": "cli", "model": "opus", "effort": "high", "tools": False,
+    "provider": "cli", "account": "",  # account: ‎provider:id‎، أو فارغ = الحساب الأساسي للمزوّد
+    "auto_fallback": False,           # عند بلوغ الحد: إعادة الطلب بحساب آخر يقدّم الموديل نفسه من المكان نفسه
+    "model": "opus", "effort": "high", "tools": False,
     "knowledge_budget": 120000,       # محارف ملفات المعرفة المحقونة نصاً؛ الباقي يُذكر بمساره
     "history_budget": 400000,         # محارف تاريخ المحادثة المُرسل (API) أو المحقون في جلسة CLI جديدة
     "memory_model": "sonnet", "auto_memory": True, "auto_memory_idle_min": 10,
@@ -475,6 +483,19 @@ class Job:
         self.cli_tools = None           # ProjectTools للجذر (فحص مسارات الكتابة في ask/auto)
         self.kill_known: list = []      # أحفاد claude المجمّعون عند الإيقاف
         self.warnings: list = []
+        self.account = ""               # مرجع الحساب (provider:id) واسمه المعروض
+        self.account_label = ""
+        self.error_kind: Optional[str] = None   # rate_limit | quota | overloaded | auth | … (يقرر تبديل الحساب)
+        self.retry_after: Optional[float] = None
+
+    def reset_reply(self) -> None:
+        """قبل إعادة الدور بحساب آخر: لا شيء من المحاولة الفاشلة يبقى في الرد."""
+        self.blocks, self.partial_json, self.index_map = [], {}, {}
+        self.api_msg, self.saw_stream = -1, False
+        self.usage, self.cost, self.stop_reason = {}, None, None
+        self.error = self.error_kind = self.retry_after = None
+        self.proc = self.stream = None
+        self.session_id = self.real_model = None
 
     def emit(self, ev: dict) -> None:
         ev["i"] = len(self.events)
@@ -542,7 +563,9 @@ class Job:
 
 class Chat:
     def __init__(self, arc: am.Archive, data_dir: Path, global_memory: Path,
-                 claude_finder: Optional[Callable[[], Optional[str]]] = None):
+                 claude_finder: Optional[Callable[[], Optional[str]]] = None, registry: Optional[Registry] = None):
+        self.registry = registry or Registry(data_dir)
+        self.router = Router(self.registry)
         self.arc = arc
         self.data_dir = Path(data_dir)
         self.global_memory = Path(global_memory)
@@ -595,11 +618,17 @@ class Chat:
                 continue
             if k == "provider" and v not in PROVIDERS:
                 raise ArchiveError("مزوّد غير معروف")
-            if k in ("model", "memory_model"):
+            if k == "account":
+                v = str(v or "")
+                if v:
+                    cur["provider"] = self._get_account(v).provider
+            if k == "model":
+                self.check_model(v, any_provider=True)
+            if k == "memory_model":
                 self.check_model(v)
             if k == "effort" and v not in EFFORTS:
                 raise ArchiveError("مستوى جهد غير معروف")
-            if k in ("tools", "auto_memory", "api_tools"):
+            if k in ("tools", "auto_memory", "api_tools", "auto_fallback"):
                 v = bool(v)
             if k == "api_tools_root":
                 v = str(v or "").strip().strip('"')
@@ -640,6 +669,8 @@ class Chat:
                           "auto_memory_idle_min": (1, 1440)}[k]
                 v = max(lo, min(hi, v))
             cur[k] = v
+        if cur["account"] and cur["account"].split(":", 1)[0] != cur["provider"]:      # غُيِّر المزوّد وحده
+            cur["account"] = ""
         _atomic_write(self.settings_path, json.dumps(cur, ensure_ascii=False, indent=2) + "\n")
         return cur
 
@@ -667,7 +698,7 @@ class Chat:
             raise ArchiveError("جدول الأسعار غير صالح")
         out = {}
         for m, p in v.items():
-            if not MODEL_RE.match(str(m)) or not isinstance(p, dict):
+            if not ANY_MODEL_RE.match(str(m)) or not isinstance(p, dict):
                 raise ArchiveError(f"سعر غير صالح: {m}")
             row = {}
             for k in PRICE_KEYS:
@@ -682,34 +713,57 @@ class Chat:
         return out
 
     @staticmethod
-    def check_model(m) -> str:
+    def check_model(m, any_provider: bool = False) -> str:
         m = str(m or "").strip()
-        if not MODEL_RE.match(m):
+        if not (ANY_MODEL_RE if any_provider else MODEL_RE).match(m):
             raise ArchiveError("اسم الموديل غير صالح")
         return m
 
-    def _secrets(self) -> dict:
+    # ── الحسابات ─────────────────────────────────────────────────────────────────────────────────────────
+    def _get_account(self, ref: str) -> Account:
         try:
-            return json.loads(self.secrets_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+            return self.registry.get(ref)
+        except ProviderError as e:
+            raise ArchiveError(str(e), e.status)
+
+    def _resolve_account(self, body: dict, st: dict) -> Account:
+        """حساب الدور: المذكور في الطلب، وإلا حساب الإعدادات إن وافق المزوّد، وإلا الحساب الأساسي للمزوّد (السلوك القديم)."""
+        provider = body.get("provider")
+        if provider is not None and provider not in PROVIDERS:
+            raise ArchiveError("مزوّد غير معروف")
+        if body.get("account"):
+            acc = self._get_account(str(body["account"]))
+            if provider and provider != acc.provider:
+                raise ArchiveError("الحساب المختار لا يتبع هذا المزوّد")
+            return acc
+        provider = provider or st["provider"]
+        try:
+            if st.get("account", "").startswith(provider + ":"):
+                try:
+                    return self.registry.get(st["account"])
+                except ProviderError:
+                    pass                        # حساب الإعدادات حُذف ⇒ الأساسي
+            return self.registry.default_for(provider)
+        except ProviderError as e:
+            raise ArchiveError(str(e), e.status)
 
     def api_key(self) -> Optional[str]:
-        return self._secrets().get("anthropic_api_key") or None
+        return self.registry.secrets.legacy()
 
     def set_api_key(self, key: str) -> dict:
         key = str(key or "").strip()
         if not re.match(r"^sk-ant-[A-Za-z0-9_\-]{10,300}$", key):
             raise ArchiveError("المفتاح لا يشبه مفتاح Anthropic (sk-ant-…)")
-        s = self._secrets()
-        s["anthropic_api_key"] = key
-        _atomic_write(self.secrets_path, json.dumps(s) + "\n", 0o600)
-        return self.key_info()
+        return self._store_api_key(key)
 
     def delete_api_key(self) -> dict:
-        s = self._secrets()
-        s.pop("anthropic_api_key", None)
-        _atomic_write(self.secrets_path, json.dumps(s) + "\n", 0o600)
+        return self._store_api_key(None)
+
+    def _store_api_key(self, key: Optional[str]) -> dict:
+        try:
+            self.registry.secrets.set_legacy(key)
+        except ProviderError as e:
+            raise ArchiveError(str(e), e.status)
         return self.key_info()
 
     def key_info(self) -> dict:
@@ -725,14 +779,26 @@ class Chat:
             return found
         return self.claude_finder() if self.claude_finder else None
 
-    def cli_env(self) -> dict:
+    def cli_env(self, account: str = "") -> dict:
+        """بيئة claude. حساب إضافي ⇒ CLAUDE_CONFIG_DIR مجلده، فاعتماده وجلساته وإعداداته معزولة عن غيره."""
         env = os.environ.copy()
-        for k in STRIP_ENV:
+        cfg = self._cli_config_dir(account)
+        for k in STRIP_ENV + (STRIP_ENV_ACCOUNT if cfg else ()):
             env.pop(k, None)
+        if cfg:
+            env["CLAUDE_CONFIG_DIR"] = cfg
         exe = self.claude_bin()
         if exe and os.path.dirname(exe):
             env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")
         return env
+
+    def _cli_config_dir(self, account: str) -> str:
+        if not account or account == CLI_DEFAULT:
+            return ""
+        try:
+            return self.registry.cli_config_dir(self.registry.get(account))
+        except ProviderError as e:
+            raise ArchiveError(str(e), e.status)
 
     def config(self) -> dict:
         self._cleanup_interrupted()
@@ -751,7 +817,7 @@ class Chat:
         return {"settings": self.settings(), "cli": {"path": exe, "version": self._cli_version if exe else None},
                 "api": {**self.key_info(), "sdk": sdk}, "models": [{"id": i, "label": l, "api_id": MODEL_ALIASES[i]} for i, l in MODEL_LABELS],
                 "efforts": list(EFFORTS), "read_tools": list(READ_TOOLS), "running": self.running(),
-                "api_tools": self.tools_root_info()}
+                "api_tools": self.tools_root_info(), "accounts": self.registry.overview()["accounts"]}
 
     def tools_root_info(self, root: Optional[str] = None) -> dict:
         st = self.settings()
@@ -770,19 +836,21 @@ class Chat:
     def rate_limit_path(self) -> Path:
         return self.data_dir / "cli-rate-limit.json"
 
-    def _save_rate_limit(self, rec: dict) -> None:
-        """آخر حالة حد من Claude CLI (حدث rate_limit_event أو رسالة «hit your limit»)."""
+    def _save_rate_limit(self, rec: dict, account: str = CLI_DEFAULT) -> None:
+        """آخر حالة حد من Claude CLI (حدث rate_limit_event أو رسالة «hit your limit»). الحساب الأساسي في أعلى الملف كما كان،
+        والحسابات الإضافية تحت accounts."""
         try:
-            cur = json.loads(self.rate_limit_path.read_text(encoding="utf-8"))
+            whole = json.loads(self.rate_limit_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            cur = {}
+            whole = {}
+        cur = whole if account in ("", CLI_DEFAULT) else whole.setdefault("accounts", {}).setdefault(account, {})
         now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         if "info" in rec:
             cur.update(info=rec["info"], info_at=now, info_model=rec.get("model"))
         if "limit_error" in rec:
             cur.update(limit_error=rec["limit_error"], limit_error_at=now, limit_model=rec.get("model"))
         try:
-            _atomic_write(self.rate_limit_path, json.dumps(cur, ensure_ascii=False, indent=2) + "\n")
+            _atomic_write(self.rate_limit_path, json.dumps(whole, ensure_ascii=False, indent=2) + "\n")
         except OSError:
             pass
 
@@ -807,7 +875,7 @@ class Chat:
             created, usage = r["created_at"] or "", meta.get("usage")
             tk = usage_tokens(usage)
             model = meta.get("real_model") or MODEL_ALIASES.get(meta.get("model") or "", meta.get("model")) or "?"
-            if meta.get("provider") == "api":
+            if meta.get("provider") == "api" and meta.get("account") in (None, "", LEGACY_API):     # الرصيد يخص المفتاح الأساسي
                 cost = meta.get("cost_usd")
                 if cost is None:
                     cost = message_cost(usage, model, prices)
@@ -851,6 +919,32 @@ class Chat:
             cli["rate_limit"] = None
         return {"api": api, "cli": cli, "prices": prices, "today": today, "week_start": week_start,
                 "billing_url": "https://platform.claude.com/settings/billing"}
+
+    def usage_by_account(self, days: int = 7) -> dict:
+        """استهلاك كل حساب منذ days يوماً (ومنه اليوم). التكلفة لما يُعرف سعره وحده؛ unpriced عدد الباقي."""
+        now = datetime.now()
+        start, today = (now - timedelta(days=max(1, min(90, days)) - 1)).strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")
+        with self.arc.db() as con:
+            rows = con.execute("SELECT created_at, meta_json FROM messages WHERE sender = 'assistant' AND created_at >= ? AND "
+                               "json_extract(meta_json, '$.origin') = 'hub' AND json_extract(meta_json, '$.usage') IS NOT NULL", (start,)).fetchall()
+        out: dict = {}
+        for r in rows:
+            meta = json.loads(r["meta_json"])
+            ref = meta.get("account") or {"cli": CLI_DEFAULT, "api": LEGACY_API}.get(meta.get("provider"), "?")
+            a = out.setdefault(ref, {"label": "", "messages": 0, "today_tokens": 0, "usd": 0.0, "unpriced": 0,
+                                     "input": 0, "output": 0, "cache_write": 0, "cache_read": 0})
+            tk = usage_tokens(meta["usage"])
+            _add(a, tk)
+            a["messages"] += 1
+            a["label"] = meta.get("account_label") or a["label"]
+            if (r["created_at"] or "").startswith(today):
+                a["today_tokens"] += sum(tk.values())
+            if meta.get("provider") != "cli":
+                if meta.get("cost_usd") is None:
+                    a["unpriced"] += 1
+                else:
+                    a["usd"] = round(a["usd"] + meta["cost_usd"], 6)
+        return {"since": start, "today": today, "accounts": out}
 
     def running(self) -> list:
         return [c for c, j in self.jobs.items() if not j.done]
@@ -1102,9 +1196,11 @@ class Chat:
             return ""
         return format_message(r)["text"]
 
-    def api_messages(self, rows: list, budget: int, tool_names=None, head=None) -> list:
+    def api_messages(self, rows: list, budget: int, tool_names=None, head=None,
+                     replay: Callable[[dict], Optional[str]] = lambda meta: "full" if meta.get("provider") == "api" else None) -> list:
         """تاريخ المحادثة بصيغة Messages API. ردود API الكاملة تُعاد كتلها كما هي (التفكير بتوقيعه)؛ غيرها نصاً.
         رد بجولات أدوات يُعاد بجولاته فقط إن كانت أدواته كلها معرَّفة في الطلب الحالي (tool_names)، وإلا نصاً.
+        replay(meta) لكل رد سابق: full كتله كما هي · plain جولاته بلا تفكير ولا حقول مزوّد · None نصه وحده.
         head (prefix_head للطلب الحالي): رد لا تطابق بصمته المحفوظة بادئتَه في هذا الطلب تُجرَّد منه كتل التفكير."""
         out, own = [], []               # own[i]: (meta الرد, أول رسالة منه؟) لرسائل ردود API المعادة بكتلها
         for r in rows:
@@ -1116,9 +1212,11 @@ class Chat:
                 if meta.get("status") == "streaming":
                     continue
                 content = None
-                if (meta.get("provider") == "api" and meta.get("status") == "done" and not meta.get("continued")
-                        and r.get("content_json")):
+                how = replay(meta)
+                if how and meta.get("status") == "done" and not meta.get("continued") and r.get("content_json"):
                     raw = [b for b in json.loads(r["content_json"]) if b.get("type") in REPLAY_TYPES]
+                    if how == "plain":
+                        raw = canonical_only(raw)
                     if any(b.get("type") == "text" and b.get("text") for b in raw):
                         if any(b.get("type") == "tool_result" for b in raw):
                             if tool_names is None or _reply_tool_names(raw) <= set(tool_names):
@@ -1234,12 +1332,16 @@ class Chat:
         return self._check_workspace(ws, st)
 
     def _turn_opts(self, body: dict, st: dict, provider: Optional[str] = None, model: Optional[str] = None,
-                   effort: Optional[str] = None, tools=None, ws: Optional[dict] = None) -> tuple:
-        """المزوّد والموديل والجهد والأدوات (ومساحة عمل API) لدور جديد، مع فحص المتطلبات (المفتاح، claude، المجلد)."""
-        provider = provider or body.get("provider") or st["provider"]
-        if provider not in PROVIDERS:
-            raise ArchiveError("مزوّد غير معروف")
-        model = self.check_model(model or body.get("model") or st["model"])
+                   effort: Optional[str] = None, tools=None, ws: Optional[dict] = None, account: Optional[str] = None) -> tuple:
+        """الحساب و المزوّد والموديل والجهد والأدوات (ومساحة عمل API) لدور جديد، مع فحص المتطلبات (المفتاح، claude، المجلد)."""
+        acc = self._resolve_account({"provider": provider or body.get("provider"), "account": account or body.get("account")}, st)
+        provider = acc.provider
+        model = model or body.get("model")
+        if not model:                               # الموديل الافتراضي للإعدادات يخص مزوّدها وحده
+            model = acc.default_model or (st["model"] if provider == st["provider"] or provider in ("cli", "api") else "")
+            if not model:
+                raise ArchiveError(f"اختر موديلاً للحساب «{acc.label}»")
+        model = self.check_model(model, any_provider=provider != "cli")
         effort = effort or body.get("effort") or st["effort"]
         if effort not in EFFORTS:
             raise ArchiveError("مستوى جهد غير معروف")
@@ -1247,17 +1349,21 @@ class Chat:
         if tools is not None and not tools:
             ws = {**ws, "permission": "off"}
         tools = ws["permission"] != "off"
-        if provider == "api" and not self.api_key():
+        if acc.ref == LEGACY_API and not self.api_key():
             raise ArchiveError("لا مفتاح API محفوظ؛ أضفه من ⚙ الإعدادات أو اختر Claude CLI", 409)
-        if provider == "cli" and not self.claude_bin():
-            raise ArchiveError("لم يُعثر على claude على هذا الجهاز", 409)
+        if not self.registry.ready(acc):
+            raise ArchiveError(f"الحساب «{acc.label}» معطّل أو بلا مفتاح", 409)
+        if provider == "cli":
+            if not self.claude_bin():
+                raise ArchiveError("لم يُعثر على claude على هذا الجهاز", 409)
+            self._cli_config_dir(acc.ref)
         if tools:
             local = ptools.local_path(ws["root"])
             if not os.path.isdir(local):
                 raise ArchiveError(f"مجلد المشروع غير موجود: {ws['root']} — اختر مجلداً آخر من الشريط أسفل خانة الإرسال", 409)
-            if provider == "api" and ws["env"] == "windows" and ws["permission"] in ("ask", "auto") and not local.startswith("/mnt/"):
+            if provider != "cli" and ws["env"] == "windows" and ws["permission"] in ("ask", "auto") and not local.startswith("/mnt/"):
                 raise ArchiveError("بيئة Windows تتطلب مجلداً على قرص ويندوز (مثل C:\\…)", 409)
-        return provider, model, effort, tools, ws
+        return acc, model, effort, tools, ws
 
     def _claim(self, uid: str) -> None:
         """تحت self.lock: لا توليدين في محادثة واحدة، وتنظيف المهام المنتهية القديمة."""
@@ -1272,7 +1378,8 @@ class Chat:
         st = self.settings()
         with self.arc.db() as con:
             saved_ws = self._conv_workspace(con, uid) if con.execute("SELECT 1 FROM conversations WHERE uuid = ?", (uid,)).fetchone() else {}
-        provider, model, effort, tools, ws = self._turn_opts(body, st, ws=self._workspace(body, st, saved_ws))
+        acc, model, effort, tools, ws = self._turn_opts(body, st, ws=self._workspace(body, st, saved_ws))
+        provider = acc.provider
         text = str(body.get("text") or "").strip()
         att_ids = [str(a) for a in body.get("attachment_ids") or []][:20]
         if not text and not att_ids:
@@ -1306,16 +1413,17 @@ class Chat:
                             (normalize(index_text), user_mid, uid))
                 for a in atts:
                     con.execute("UPDATE chat_attachments SET message_id = ? WHERE id = ?", (user_mid, a["id"]))
-                self._insert_streaming(con, uid, asst_mid, now, seq + 1, provider, model, effort, tools)
+                self._insert_streaming(con, uid, asst_mid, now, seq + 1, acc, model, effort, tools)
                 name = conv["name"] or (text or (atts[0]["filename"] if atts else ""))[:80].replace("\n", " ")
-                con.execute("UPDATE conversations SET updated_at = ?, provider = ?, model = ?, effort = ?, name = ? WHERE uuid = ?",
-                            (now, provider, model, effort, name, uid))
+                con.execute("UPDATE conversations SET updated_at = ?, provider = ?, account = ?, model = ?, effort = ?, name = ? WHERE uuid = ?",
+                            (now, provider, acc.ref, model, effort, name, uid))
                 self._save_ws(con, uid, ws)
                 rows = self._history_rows(con, uid, seq)
             job = Job(uid, provider, model, effort, user_mid, asst_mid, seq + 1)
+            job.account, job.account_label = acc.ref, acc.label
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": user_mid, "assistant_message_id": asst_mid,
-                  "provider": provider, "model": model, "effort": effort, "name": name, "tools": tools, "mode": "new", **_ws_ev(ws)})
+                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "name": name, "tools": tools, "mode": "new", **_ws_ev(ws)})
         return self._launch(job, conv, ctx, rows, self.model_content(text, atts), tools, st, ws)
 
     @staticmethod
@@ -1324,8 +1432,8 @@ class Chat:
             con.execute("UPDATE conversations SET workspace_json = ? WHERE uuid = ?", (json.dumps(ws, ensure_ascii=False), uid))
 
     @staticmethod
-    def _insert_streaming(con, uid: str, mid: str, now: str, seq: int, provider: str, model: str, effort: str, tools: bool) -> None:
-        ameta = {"origin": "hub", "provider": provider, "model": model, "effort": effort, "status": "streaming", "tools": tools}
+    def _insert_streaming(con, uid: str, mid: str, now: str, seq: int, acc: Account, model: str, effort: str, tools: bool) -> None:
+        ameta = {"origin": "hub", "provider": acc.provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "status": "streaming", "tools": tools}
         con.execute("INSERT INTO messages (id, conversation_uuid, sender, text, created_at, seq, content_json, meta_json) "
                     "VALUES (?, ?, 'assistant', '', ?, ?, '[]', ?)", (mid, uid, now, seq, json.dumps(ameta)))
 
@@ -1343,7 +1451,7 @@ class Chat:
             job.perm = ws["permission"] if tools else "off"
             job.env = ws["env"]
             job.tools_root = ws["root"] if tools else None
-            target, args = self._run_api, (job, ctx, rows, user_content, st)
+            target, args = (self._run_api if job.provider == "api" else self._run_adapter), (job, ctx, rows, user_content, st)
         threading.Thread(target=self._guard, args=(job, target, args), daemon=True).start()
         return job
 
@@ -1364,7 +1472,8 @@ class Chat:
         st = self.settings()
         with self.arc.db() as con:
             saved_ws = self._conv_workspace(con, uid)
-        provider, model, effort, tools, ws = self._turn_opts(body, st, ws=self._workspace(body, st, saved_ws))
+        acc, model, effort, tools, ws = self._turn_opts(body, st, ws=self._workspace(body, st, saved_ws))
+        provider = acc.provider
         with self.lock:
             self._claim(uid)
             ctx = self.get_context(uid)
@@ -1377,17 +1486,18 @@ class Chat:
                 con.execute("DELETE FROM messages WHERE id = ?", (a["id"],))
                 con.execute("DELETE FROM messages_fts WHERE message_id = ?", (a["id"],))
                 asst_mid = str(uuid.uuid4())
-                self._insert_streaming(con, uid, asst_mid, now, a["seq"], provider, model, effort, tools)
-                con.execute("UPDATE conversations SET updated_at = ?, provider = ?, model = ?, effort = ? WHERE uuid = ?",
-                            (now, provider, model, effort, uid))
+                self._insert_streaming(con, uid, asst_mid, now, a["seq"], acc, model, effort, tools)
+                con.execute("UPDATE conversations SET updated_at = ?, provider = ?, account = ?, model = ?, effort = ? WHERE uuid = ?",
+                            (now, provider, acc.ref, model, effort, uid))
                 self._save_ws(con, uid, ws)
                 hist = self._history_rows(con, uid, u["seq"] + 1)
             urow, rows = hist[-1], hist[:-1]
             job = Job(uid, provider, model, effort, u["id"], asst_mid, a["seq"])
             job.mode, job.cli_new = "retry", True
+            job.account, job.account_label = acc.ref, acc.label
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": u["id"], "assistant_message_id": asst_mid,
-                  "replaces": a["id"], "provider": provider, "model": model, "effort": effort, "tools": tools, "mode": "retry",
+                  "replaces": a["id"], "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "tools": tools, "mode": "retry",
                   **_ws_ev(ws)})
         return self._launch(job, conv, ctx, rows, self.model_content(self._user_text(urow), urow["atts"]), tools, st, ws)
 
@@ -1417,8 +1527,9 @@ class Chat:
                 if perm not in ptools.PERMISSIONS or not os.path.isdir(ptools.local_path(root)):
                     perm = "off"
                 ws = {"permission": perm, "env": meta.get("env") if meta.get("env") in ptools.ENVS else "wsl", "root": root}
-                provider, model, effort, tools, ws = self._turn_opts(
-                    body, st, provider=provider, model=meta.get("model"), effort=meta.get("effort"), ws=ws)
+                acc, model, effort, tools, ws = self._turn_opts(        # حساب الرد نفسه؛ وردود ما قبل الحسابات ⇒ الأساسي لمزوّدها
+                    body, st, provider=provider, model=meta.get("model"), effort=meta.get("effort"), ws=ws,
+                    account=meta.get("account") or {"cli": CLI_DEFAULT, "api": LEGACY_API}.get(provider))
                 live_meta = {**meta, "status": "streaming", "continuing": True}
                 con.execute("UPDATE messages SET meta_json = ?, updated_at = ? WHERE id = ?",
                             (json.dumps(live_meta, ensure_ascii=False), now_ms(), a["id"]))
@@ -1428,8 +1539,9 @@ class Chat:
             job.mode = "continue"
             job.prev_blocks = json.loads(a.get("content_json") or "[]")
             job.prev_meta = meta
+            job.account, job.account_label = acc.ref, acc.label
             hidden = [{"type": "text", "text": CONTINUE_PROMPT.format(tail=partial[-600:])}]
-            if provider == "api":
+            if provider != "cli":
                 job.api_tail = [{"role": "assistant", "content": [{"type": "text", "text": partial}]},
                                 {"role": "user", "content": hidden}]
                 user_content = self.model_content(self._user_text(urow), urow["atts"])
@@ -1441,12 +1553,17 @@ class Chat:
                 user_content = hidden
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": u["id"], "assistant_message_id": a["id"],
-                  "provider": provider, "model": model, "effort": effort, "tools": tools, "mode": "continue", **_ws_ev(ws)})
+                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "tools": tools, "mode": "continue", **_ws_ev(ws)})
         return self._launch(job, conv, ctx, rows, user_content, tools, st, ws)
 
     def _guard(self, job: Job, target, args) -> None:
         try:
-            target(*args)
+            tried: set = set()
+            while True:
+                target(*args)
+                tried.add(job.account)
+                if not self._switch_account(job, tried):
+                    break
         except Exception as e:      # noqa: BLE001 — أي خطأ يُعرض في الواجهة ويُحفظ ما وصل
             job.error = job.error or f"{type(e).__name__}: {e}"
         finally:
@@ -1455,6 +1572,32 @@ class Chat:
             finally:
                 job.done = True
                 job.finished_at = time.time()
+
+    def _switch_account(self, job: Job, tried: set) -> bool:
+        """بلغ الحساب حدّه قبل أن يُخرج شيئاً ⇒ حساب بديل للموديل نفسه إن فعّل المالك التبديل ووُجد. True: أعد الدور."""
+        if job.error_kind not in SWITCHABLE or job.cancel:
+            return False
+        try:
+            acc = self.registry.get(job.account)
+            self.router.note_failure(acc, job.model, job.error_kind, job.retry_after)
+            # رسالة الحد من claude قد تصل أيضاً كتلةَ نص مطابقة للخطأ؛ أي محتوى آخر ⇒ بدأ الرد فعلاً ولا يُعاد
+            said = "".join(b.get("text") or "" for b in job.blocks if b.get("type") == "text").strip()
+            began = job.tool_calls or any(b.get("type") != "text" for b in job.blocks) or said not in ("", (job.error or "").strip())
+            if began or job.mode == "continue" or not self.settings()["auto_fallback"]:
+                return False
+            alt = self.router.alternative(acc, job.model, tried)
+        except ProviderError:
+            return False
+        if alt is None:
+            return False
+        msg = f"بلغ «{acc.label}» حدّه؛ أُعيد الطلب بحساب «{alt.label}»"
+        job.reset_reply()
+        job.warnings.append(msg)
+        job.account, job.account_label = alt.ref, alt.label
+        with self.arc.db() as con:
+            con.execute("UPDATE conversations SET account = ? WHERE uuid = ?", (alt.ref, job.conv))
+        job.emit({"type": "account", "account": alt.ref, "account_label": alt.label, "message": msg})
+        return True
 
     def stop(self, uid: str) -> dict:
         j = self.jobs.get(uid)
@@ -1493,10 +1636,11 @@ class Chat:
         return local if local and os.path.isdir(local) else str(self.cwd)
 
     @staticmethod
-    def _settings_allow_warnings(cwd: str) -> list:
+    def _settings_allow_warnings(cwd: str, config_dir: str = "") -> list:
         """قواعد سماح في ملفات إعدادات Claude Code تتجاوز موافقة Claude Hub (تُنفَّذ دون أن تصله)."""
         out = []
-        files = [Path(os.path.expanduser("~/.claude/settings.json")), Path(os.path.expanduser("~/.claude/settings.local.json")),
+        home = Path(config_dir or os.path.expanduser("~/.claude"))
+        files = [home / "settings.json", home / "settings.local.json",
                  Path(cwd) / ".claude" / "settings.json", Path(cwd) / ".claude" / "settings.local.json"]
         for f in files:
             try:
@@ -1541,6 +1685,10 @@ class Chat:
         if resume and sess_cwd != cwd:          # جلسات claude محفوظة حسب المجلد: مجلد آخر ⇒ جلسة جديدة بتاريخ المحادثة
             resume = False
             job.emit({"type": "status", "text": "تغيّر مجلد العمل؛ تُبدأ جلسة CLI جديدة بتاريخ المحادثة"})
+        sess_acc = (conv["cli_account"] if "cli_account" in conv.keys() else None) or CLI_DEFAULT
+        if resume and sess_acc != job.account:      # جلسات كل حساب داخل مجلده وحده: لا --resume بين حسابين
+            resume = False
+            job.emit({"type": "status", "text": "تغيّر الحساب؛ تُبدأ جلسة CLI جديدة بتاريخ المحادثة"})
         if job.cli_new:
             resume = False
         if job.cli_resume:
@@ -1559,14 +1707,14 @@ class Chat:
         argv = self.cli_argv(job, sid, resume, ctx_file, ctx.get("files_dir"))
         if exec_mode:
             job.cli_tools = ptools.ProjectTools(cwd)
-            warn = self._settings_allow_warnings(cwd)
+            warn = self._settings_allow_warnings(cwd, self._cli_config_dir(job.account))
             if warn:
                 msg = "⚠️ قواعد سماح في إعدادات Claude Code تُنفَّذ دون المرور على Claude Hub: " + " · ".join(warn)
                 job.warnings.append(msg)
                 job.emit({"type": "warning", "message": msg})
         job.session_id = sid
         job.emit({"type": "status", "text": ("استئناف جلسة CLI" if resume else "جلسة CLI جديدة"), "session_id": sid, "cwd": cwd})
-        proc = subprocess.Popen(argv, cwd=cwd, env=self.cli_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(argv, cwd=cwd, env=self.cli_env(job.account), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
         job.proc = proc
         err_tail: list = []
@@ -1650,7 +1798,7 @@ class Chat:
                     except OSError:
                         pass
             elif t == "rate_limit_event" and isinstance(d.get("rate_limit_info"), dict):
-                self._save_rate_limit({"info": d["rate_limit_info"], "model": job.model})
+                self._save_rate_limit({"info": d["rate_limit_info"], "model": job.model}, job.account)
             elif t == "system" and d.get("subtype") == "init" and d.get("session_id"):
                 job.session_id = d["session_id"]
                 job.emit({"type": "status", "text": "جلسة CLI جاهزة", "session_id": job.session_id})
@@ -1672,7 +1820,8 @@ class Chat:
             if result.get("is_error") and not job.cancel:
                 job.error = str(result.get("result") or result.get("subtype") or "خطأ من Claude CLI")
                 if result.get("api_error_status") == 429 or re.search(r"hit your .{0,40}limit", job.error, re.I):
-                    self._save_rate_limit({"limit_error": job.error, "model": job.model})
+                    self._save_rate_limit({"limit_error": job.error, "model": job.model}, job.account)
+                    job.error_kind = "rate_limit"
         elif not job.cancel and not job.error:
             tail = "".join(err_tail).strip()[-1500:]
             job.error = tail or f"claude انتهى بالرمز {proc.returncode} بلا نتيجة"
@@ -1815,6 +1964,14 @@ class Chat:
             pass
 
     # ── API ──────────────────────────────────────────────────────────────────────────────────────────
+    def _client_for(self, job: Job):
+        """عميل anthropic لحساب الدور: المفتاح الأساسي، أو مفتاح حساب Anthropic إضافي."""
+        if job.account in ("", LEGACY_API):
+            return self._client()
+        import anthropic
+        acc = self.registry.get(job.account)
+        return anthropic, anthropic.Anthropic(api_key=self.registry.key(acc), base_url=acc.base_url, max_retries=2)
+
     def _client(self):
         try:
             import anthropic
@@ -1828,7 +1985,7 @@ class Chat:
     def _run_api(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
         """دور API: طلب مبثوث، وإن انتهى بـ tool_use تُنفَّذ أدوات القراءة محلياً ويُتابَع حتى الرد النهائي.
         كتل كل جولة تُعاد كما هي (التفكير بتوقيعه)، والاستهلاك يُجمع من كل الجولات."""
-        anthropic, client = self._client()
+        anthropic, client = self._client_for(job)
         model = MODEL_ALIASES.get(job.model, job.model)
         defs = ptools.tool_defs_cached(job.perm) if job.tools else []
         system = [{"type": "text", "text": ctx["text"], "cache_control": {"type": "ephemeral"}}]
@@ -1837,14 +1994,9 @@ class Chat:
                   cache_control={"type": "ephemeral"})
         tools = None
         if job.tools:
-            root = job.tools_root or st["api_tools_root"]
-            tools = ptools.ProjectTools(root, cancel=lambda: job.cancel, env=job.env, cmd_timeout=st["api_cmd_timeout"])
+            tools, note = self._project_tools(job, st)
             kw["tools"] = defs
-            if job.perm in ("ask", "auto"):
-                system.append({"type": "text", "text": TOOLS_NOTE_WRITE.format(root=root, env=ptools.ENV_LABELS[job.env],
-                                                                                mode=TOOLS_MODE[job.perm])})
-            else:
-                system.append({"type": "text", "text": TOOLS_NOTE.format(root=root)})
+            system.append({"type": "text", "text": note})
         head = prefix_head(system, kw.get("tools"))     # system وtools نهائيان قبل بناء التاريخ
         messages = self.api_messages(rows, int(st["history_budget"]), tool_names=[d["name"] for d in defs], head=head) + \
             [{"role": "user", "content": user_content}] + job.api_tail
@@ -1892,25 +2044,7 @@ class Chat:
                     job.error = f"بلغ سقف {max_rounds} جولة أدوات ولم يصل رد نهائي"
                     break
                 calls = [b for b in raw if b.get("type") == "tool_use"]
-                results = []
-                limit = job.rounds >= max_rounds
-                for b in calls:
-                    if job.cancel:
-                        break
-                    if limit:
-                        out, err = TOOL_LIMIT_NOTE.format(n=max_rounds), True
-                    elif b.get("name") in ptools.WRITE_TOOLS:
-                        out, err, summary = self._run_write_tool(job, tools, b)
-                        job.tool_calls.append(summary)
-                    else:
-                        job.emit({"type": "tool_start", "id": b.get("id"), "name": b.get("name"),
-                                  "target": _tool_target(b.get("name"), b.get("input"))})
-                        out, err, summary = tools.run(b.get("name"), b.get("input") or {})
-                        job.tool_calls.append(summary)
-                        job.emit({"type": "tool_end", "id": b.get("id"), **summary})
-                    item = {"type": "tool_result", "tool_use_id": b.get("id"), "content": out, "is_error": err}
-                    results.append(item)
-                    job.on_tool_result(item)
+                results, limit = self._exec_tool_calls(job, tools, calls, max_rounds)
                 if job.cancel:
                     break
                 raw_all.extend(results)
@@ -1926,8 +2060,10 @@ class Chat:
             job.error = "مفتاح API غير صالح"
         except anthropic.RateLimitError as e:
             job.error = f"تجاوز حد الاستخدام: {e.message}"
+            job.error_kind = "rate_limit"
         except anthropic.APIStatusError as e:
             job.error = f"خطأ API ({e.status_code}): {e.message}"
+            job.error_kind = "overloaded" if e.status_code >= 500 else None
         except anthropic.APIConnectionError:
             if not job.cancel:
                 job.error = "تعذّر الاتصال بـ API"
@@ -1942,6 +2078,72 @@ class Chat:
                 total["rounds"] = job.rounds + (1 if job.tool_limit else 0) + 1
             job.usage = total
             job.cost = round(cost, 6) if total else None
+
+    # ── OpenAI-compat و Gemini ───────────────────────────────────────────────────────────────────────
+    def _run_adapter(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
+        """دور عبر محوّل من providers/: السياق والتاريخ والأدوات والموافقات نفسها، والبث إلى أحداث Job نفسها."""
+        acc = self.registry.get(job.account)
+        system, tools, defs = ctx["text"], None, []
+        if job.tools:
+            tools, note = self._project_tools(job, st)
+            defs = ptools.tool_defs(job.perm)
+            system += "\n\n" + note
+
+        def replay(meta: dict) -> Optional[str]:
+            if meta.get("provider") != job.provider:
+                return None
+            return "full" if (meta.get("account"), meta.get("model")) == (job.account, job.model) else "plain"
+        messages = self.api_messages(rows, int(st["history_budget"]), tool_names=[d["name"] for d in defs], replay=replay) + \
+            [{"role": "user", "content": user_content}] + job.api_tail
+        max_rounds, prices = int(st.get("api_tools_max_rounds") or 15), self.prices()
+
+        def price(usage: dict, model: Optional[str]) -> Optional[float]:       # السعر باسم الموديل المختار، وإلا بالاسم الذي أعاده المزوّد
+            c = message_cost(usage, job.model, prices)
+            return c if c is not None else message_cost(usage, model, prices)
+        agent.run_turn(job, self.registry.adapter(acc),
+                       TurnRequest(model=job.model, system=system, messages=messages, tools=defs, effort=job.effort),
+                       lambda calls: self._exec_tool_calls(job, tools, calls, max_rounds), max_rounds, price)
+
+    # ── تنفيذ الأدوات: المسار الوحيد لكل مزوّدي HTTP ──────────────────────────────────────────────────────
+    @staticmethod
+    def _project_tools(job: Job, st: dict) -> tuple:
+        """⇒ (ProjectTools للجذر المختار، تعليمة النظام التي تصف الأدوات والصلاحية)."""
+        root = job.tools_root or st["api_tools_root"]
+        tools = ptools.ProjectTools(root, cancel=lambda: job.cancel, env=job.env, cmd_timeout=st["api_cmd_timeout"])
+        if job.perm in ("ask", "auto"):
+            return tools, TOOLS_NOTE_WRITE.format(root=root, env=ptools.ENV_LABELS[job.env], mode=TOOLS_MODE[job.perm])
+        return tools, TOOLS_NOTE.format(root=root)
+
+    def _exec_tool_calls(self, job: Job, tools, calls: list, max_rounds: int) -> tuple:
+        """ينفّذ استدعاءات جولة واحدة بالترتيب (الكتابة والأوامر عبر _run_write_tool وموافقتها) ⇒ (نتائجها، بلغ السقف؟)."""
+        results: list = []
+        limit = job.rounds >= max_rounds
+        for b in calls:
+            if job.cancel:
+                break
+            name, inp = b.get("name"), b.get("input") or {}
+            if limit:
+                out, err = TOOL_LIMIT_NOTE.format(n=max_rounds), True
+            elif b.get("input_error") is not None:          # وسائط ليست JSON: لا تُنفَّذ بوسائط ناقصة
+                out, err = f"وسائط الأداة ليست JSON صالحاً فلم تُنفَّذ؛ أعد الاستدعاء بوسائط صحيحة. ما وصل: {b['input_error']}", True
+                job.tool_calls.append({"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"})
+            else:
+                try:
+                    if name in ptools.WRITE_TOOLS:
+                        out, err, summary = self._run_write_tool(job, tools, b)
+                    else:
+                        job.emit({"type": "tool_start", "id": b.get("id"), "name": name, "target": _tool_target(name, inp)})
+                        out, err, summary = tools.run(name, inp)
+                        job.emit({"type": "tool_end", "id": b.get("id"), **summary})
+                except (TypeError, ValueError, AttributeError) as e:        # نوع وسيط غير متوقع من النموذج
+                    out, err = f"وسائط غير صالحة للأداة {name}: {e}", True
+                    summary = {"name": name, "target": "", "ok": False, "info": "وسائط غير صالحة"}
+                    job.emit({"type": "tool_end", "id": b.get("id"), **summary})
+                job.tool_calls.append(summary)
+            item = {"type": "tool_result", "tool_use_id": b.get("id"), "content": out, "is_error": err}
+            results.append(item)
+            job.on_tool_result(item)
+        return results, limit
 
     def _run_write_tool(self, job: Job, tools, b: dict) -> tuple:
         """write_file / edit_file / run_command: فحص ومعاينة، ثم موافقة المالك (ask، أو تصعيد في auto)، ثم التنفيذ."""
@@ -2069,9 +2271,9 @@ class Chat:
         if job.raw_final is not None:
             blocks = job.raw_final
         else:          # جزئي (إيقاف/خطأ): نص وتفكير وأدوات بلا تواقيع تُعاد إلى API
-            blocks = [{k: v for k, v in b.items() if k != "signature"} if job.provider == "api" else b for b in job.blocks]
+            blocks = [{k: v for k, v in b.items() if k != "signature"} if job.provider != "cli" else b for b in job.blocks]
         status = "stopped" if job.cancel else ("error" if job.error else "done")
-        if job.provider == "api" and job.raw_final is None and status == "done":
+        if job.provider != "cli" and job.raw_final is None and status == "done":
             status = "error"
         if job.provider == "api" and job.usage and job.cost is None:
             job.cost = message_cost(job.usage, job.real_model or job.model, self.prices())
@@ -2093,11 +2295,11 @@ class Chat:
             extra = {"continued": (pm.get("continued") or 0) + 1}
         shown = am.display_blocks(blocks)
         text = am.blocks_markdown(shown, tools=False)
-        meta = {"origin": "hub", "provider": job.provider, "model": job.model, "real_model": job.real_model, "effort": job.effort,
+        meta = {"origin": "hub", "provider": job.provider, "account": job.account, "account_label": job.account_label, "model": job.model, "real_model": job.real_model, "effort": job.effort,
                 "status": status, "usage": usage, "cost_usd": cost, "stop_reason": job.stop_reason,
                 "error": job.error, "session_id": job.session_id if job.provider == "cli" else None,
                 "duration_s": duration, "tools": job.tools, **extra}
-        if job.provider == "api" and job.tools:
+        if job.provider != "cli" and job.tools:
             meta.update(tools_root=job.tools_root, permission=job.perm, env=job.env)
         if job.provider == "cli":           # الاستئناف يعود إلى المجلد والصلاحية نفسيهما (--resume مرتبط بالمجلد)
             meta.update(tools_root=job.tools_root, permission=job.perm, env="wsl", cwd=job.cli_cwd)
@@ -2121,8 +2323,8 @@ class Chat:
                             (normalize(text), job.asst_mid, job.conv))
             con.execute("UPDATE conversations SET updated_at = ? WHERE uuid = ?", (now, job.conv))
             if job.provider == "cli" and job.session_id and (job.blocks or status == "done"):
-                con.execute("UPDATE conversations SET cli_session_id = ?, cli_synced_seq = ?, cli_cwd = ? WHERE uuid = ?",
-                            (job.session_id, job.asst_seq, job.cli_cwd, job.conv))
+                con.execute("UPDATE conversations SET cli_session_id = ?, cli_synced_seq = ?, cli_cwd = ?, cli_account = ? WHERE uuid = ?",
+                            (job.session_id, job.asst_seq, job.cli_cwd, job.account, job.conv))
             row = con.execute("SELECT id, sender, text, created_at, content_json, meta_json FROM messages WHERE id = ?",
                               (job.asst_mid,)).fetchone()
         if job.error:
@@ -2227,7 +2429,7 @@ class Chat:
         return self.write_memory(r["scope"], r["key"], r["content"], f"restore:#{rid}")
 
     # ── الذاكرة: الاستخراج من محادثة ─────────────────────────────────────────────────────────────────
-    def _ask_cli(self, prompt: str, model: str) -> str:
+    def _ask_cli(self, prompt: str, model: str, account: str = "") -> str:
         exe = self.claude_bin()
         if not exe:
             raise ArchiveError("لم يُعثر على claude", 409)
@@ -2236,7 +2438,7 @@ class Chat:
                 "--strict-mcp-config", "--no-session-persistence"]
         try:
             r = subprocess.run(argv, input=prompt.encode("utf-8"), capture_output=True, timeout=600, cwd=str(self.cwd),
-                               env=self.cli_env(), start_new_session=True)
+                               env=self.cli_env(account), start_new_session=True)
         except subprocess.TimeoutExpired:
             raise ArchiveError("انتهت مهلة استخراج الذاكرة (10 دقائق)", 504)
         try:
@@ -2247,8 +2449,8 @@ class Chat:
             raise ArchiveError("claude: " + str(d.get("result") or d.get("subtype")), 502)
         return str(d.get("result") or "")
 
-    def _ask_api(self, prompt: str, model: str) -> str:
-        anthropic, client = self._client()
+    def _ask_api(self, prompt: str, model: str, client=None) -> str:
+        anthropic, client = client or self._client()
         try:
             with client.messages.stream(model=MODEL_ALIASES.get(model, model), max_tokens=API_MAX_TOKENS,
                                         messages=[{"role": "user", "content": prompt}],
@@ -2272,11 +2474,44 @@ class Chat:
                 return json.loads(t[a:b + 1])
             raise
 
-    def extract_memory(self, uid: str, provider: Optional[str] = None, source: str = "manual") -> dict:
+    def _memory_target(self, uid: str, body: dict, st: dict) -> tuple:
+        """⇒ (الحساب، الموديل) لاستخراج الذاكرة. Claude: موديل الذاكرة من الإعدادات. محادثة عبر OpenAI-compat أو Gemini تُستخرج
+        بحسابها وموديلها نفسيهما (فلا يُرسل نص محادثة نموذج محلي إلى مزوّد آخر)، ما لم يُطلب غير ذلك صراحة."""
+        with self.arc.db() as con:
+            conv = self._conv(con, uid)
+        model = body.get("model")
+        if not body.get("account"):
+            claude = conv["provider"] in (None, "cli", "api")
+            provider = body.get("provider") or (st["provider"] if claude else conv["provider"])
+            body = {"provider": provider}
+            if provider == conv["provider"] and conv["account"]:
+                model = model or conv["model"]
+                # حساب Claude حُذف ⇒ الأساسي؛ أما غيره فخطأ صريح، لا تحويل صامت إلى مزوّد آخر
+                if not claude or any(a.ref == conv["account"] for a in self.registry.accounts()):
+                    body["account"] = conv["account"]
+        acc = self._resolve_account(body, st)
+        if acc.provider in ("cli", "api"):
+            return acc, st["memory_model"]
+        return acc, self.check_model(model or acc.default_model or (st["model"] if st["provider"] == acc.provider else ""), any_provider=True)
+
+    def _ask(self, prompt: str, acc: Account, model: str) -> str:
+        if acc.provider == "cli":
+            return self._ask_cli(prompt, model, acc.ref)
+        if acc.ref == LEGACY_API:
+            return self._ask_api(prompt, model)
+        if acc.provider == "api":
+            job = Job("", "api", model, "", "", "", 0)
+            job.account = acc.ref
+            return self._ask_api(prompt, model, self._client_for(job))
+        try:
+            return self.registry.adapter(acc).complete(prompt, model)
+        except ProviderError as e:
+            raise ArchiveError(str(e), 502)
+
+    def extract_memory(self, uid: str, provider: Optional[str] = None, source: str = "manual", account: Optional[str] = None,
+                       model: Optional[str] = None) -> dict:
         st = self.settings()
-        provider = provider or st["provider"]
-        if provider not in PROVIDERS:
-            raise ArchiveError("مزوّد غير معروف")
+        acc, model = self._memory_target(uid, {"provider": provider, "account": account, "model": model}, st)
         with self.lock:
             if uid in self.extracting:
                 raise ArchiveError("الاستخراج يعمل الآن لهذه المحادثة", 409)
@@ -2301,14 +2536,14 @@ class Chat:
                               "هذه محادثة عامة بلا مشروع: اجعل project_changed false و project_memory نصاً فارغاً."),
                 global_memory=gmem or "(فارغة)", project_memory=pmem or "(فارغة)", project_name=pname or "—",
                 title=conv["name"] or "", transcript=self.transcript(rows, 150000))
-            raw = (self._ask_cli if provider == "cli" else self._ask_api)(prompt, st["memory_model"])
+            raw = self._ask(prompt, acc, model)
             try:
                 d = self.parse_json_object(raw)
             except ValueError:
                 raise ArchiveError("ردّ الاستخراج ليس JSON صالحاً", 502)
             g_changed = bool(d.get("global_changed")) and str(d.get("global_memory") or "").strip() != gmem.strip()
             p_changed = bool(puid) and bool(d.get("project_changed")) and str(d.get("project_memory") or "").strip() != (pmem or "").strip()
-            prop = {"conversation_uuid": uid, "conversation_name": conv["name"], "provider": provider, "model": st["memory_model"],
+            prop = {"conversation_uuid": uid, "conversation_name": conv["name"], "provider": acc.provider, "account_label": acc.label, "model": model,
                     "source": source, "changes": [str(x) for x in d.get("changes") or []][:50],
                     "global": {"before": gmem, "after": str(d.get("global_memory") or "")} if g_changed else None,
                     "project": {"uuid": puid, "name": pname, "before": pmem or "", "after": str(d.get("project_memory") or "")}
@@ -2404,17 +2639,17 @@ class Chat:
 
 # ── FastAPI ──────────────────────────────────────────────────────────────────────────────────────────────
 def build_router(arc: am.Archive, data_dir: Path, hub_dir: Path, global_memory: Path,
-                 claude_finder: Optional[Callable[[], Optional[str]]] = None, worker: bool = True):
+                 claude_finder: Optional[Callable[[], Optional[str]]] = None, worker: bool = True, registry: Optional[Registry] = None):
     if APIRouter is None:
         raise RuntimeError("build_router needs fastapi")
-    chat = Chat(arc, Path(data_dir), Path(global_memory), claude_finder)
+    chat = Chat(arc, Path(data_dir), Path(global_memory), claude_finder, registry)
     router = APIRouter()
     ui_file = Path(hub_dir) / "static" / "chat.js"
 
     def run(fn, *a, **kw):
         try:
             return fn(*a, **kw)
-        except ArchiveError as e:
+        except (ArchiveError, ProviderError) as e:
             raise HTTPException(e.status, str(e))
         except am.sqlite3.Error as e:
             raise HTTPException(500, f"archive.db: {e}")
@@ -2459,6 +2694,10 @@ def build_router(arc: am.Archive, data_dir: Path, hub_dir: Path, global_memory: 
     @router.get("/api/chat/usage")
     async def c_usage():
         return await asyncio.to_thread(run, chat.usage_summary)
+
+    @router.get("/api/chat/usage/accounts")
+    async def c_usage_accounts(days: int = 7):
+        return await asyncio.to_thread(run, chat.usage_by_account, days)
 
     @router.put("/api/chat/settings")
     async def c_settings(request: Request):
@@ -2578,7 +2817,7 @@ def build_router(arc: am.Archive, data_dir: Path, hub_dir: Path, global_memory: 
     @router.post("/api/chat/conversations/{uid}/memory/extract")
     async def c_extract(uid: str, request: Request):
         d = await body_json(request)
-        return await asyncio.to_thread(run, chat.extract_memory, uid, d.get("provider"))
+        return await asyncio.to_thread(run, chat.extract_memory, uid, d.get("provider"), "manual", d.get("account"), d.get("model"))
 
     @router.get("/api/chat/memory/proposals")
     def c_proposals(conversation: str = "", status: str = "pending"):

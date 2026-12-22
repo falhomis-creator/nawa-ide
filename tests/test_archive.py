@@ -319,7 +319,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(cols("conversations"), ["uuid", "name", "project_uuid", "created_at", "updated_at", "starred",
                                                  "summary", "account_uuid", "origin", "cli_session_id", "cli_synced_seq",
                                                  "provider", "model", "effort", "context_json", "memory_synced_at",
-                                             "workspace_json", "cli_cwd"])
+                                             "workspace_json", "cli_cwd", "account", "cli_account"])
         self.assertEqual(cols("messages")[:5], ["id", "conversation_uuid", "sender", "text", "created_at"])
         self.assertEqual(cols("messages")[-1], "meta_json")                    # chat_module: بعد أعمدة الترحيل السابقة
         # الترحيل الإضافي: الأعمدة الجديدة بعد القديمة، والجداول الجديدة
@@ -370,7 +370,9 @@ class Wiring(unittest.TestCase):
         st, body = self.call(server.app, "GET", "/api/health")
         self.assertEqual((st, json.loads(body)["ok"]), (200, True))                           # المسارات القائمة تعمل
         st, body = self.call(server.app, "GET", "/api/archive/summary")
-        self.assertEqual((st, json.loads(body)["conversations"]), (200, 0))
+        with am.Archive(server.DATA_DIR).db() as con:       # 0 وحده؛ وقد تزرع test_chat محادثة إن شاركته العملية نفسها
+            seeded = con.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
+        self.assertEqual((st, json.loads(body)["conversations"]), (200, seeded))
         st, body = self.call(server.app, "POST", "/api/archive/import/upload", make_zip(projects_v1(), conversations_v1()))
         self.assertEqual(st, 403)                                                             # بلا ترويسة اللوحة: الحارس يرفض
         st, body = self.call(server.app, "POST", "/api/archive/import/upload", make_zip(projects_v1(), conversations_v1()), headers=hub)
