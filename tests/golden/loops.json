@@ -1,0 +1,7520 @@
+{
+ "adapter/cancel-during-tools": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "سأقرأ",
+    "type": "delta"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 2,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "type": "block_stop"
+   },
+   {
+    "i": 4,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/cancel-mid-round": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 150,
+    "output_tokens": 23,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/cancel-returned": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "جزء",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "جزء",
+     "type": "text"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "refusal",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/empty": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "فكّرت فقط",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "thinking": "فكّرت فقط",
+     "type": "thinking"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": "أنهى النموذج الرد بلا نص",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "signature": "",
+     "thinking": "فكّرت فقط",
+     "type": "thinking"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/given-cost": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 4,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.02,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/input-error-popped": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 4,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/limit-ignored": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "⚠️ بلغ سقف 1 جولة أدوات؛ طلب أخير بلا أدوات",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 4,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": "بلغ سقف 1 جولة أدوات ولم يصل رد نهائي",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": true,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": false,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/limit-then-final": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/2",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 4,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "type": "block_stop"
+   },
+   {
+    "i": 6,
+    "index": 3,
+    "is_error": false,
+    "text": "نتيجة read_file #2",
+    "tool_use_id": "call_2",
+    "type": "tool_result"
+   },
+   {
+    "i": 7,
+    "text": "⚠️ بلغ سقف 2 جولة أدوات؛ طلب أخير بلا أدوات",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 8,
+    "index": 4,
+    "type": "block_start"
+   },
+   {
+    "i": 9,
+    "index": 4,
+    "kind": "text",
+    "text": "ما وصلت إليه",
+    "type": "delta"
+   },
+   {
+    "i": 10,
+    "index": 4,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "text": "ما وصلت إليه",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.003,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "text": "ما وصلت إليه",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": true,
+   "usage": {
+    "cache_read_input_tokens": 120,
+    "input_tokens": 300,
+    "output_tokens": 60,
+    "rounds": 3
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": false,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_2",
+        "input": {
+         "path": "f2.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #2",
+        "is_error": false,
+        "tool_use_id": "call_2",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/max-tokens": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "طويل",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "thinking": "طويل",
+     "type": "thinking"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": "بلغ الرد حد الطول قبل أن يكتب النموذج جواباً",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "signature": "",
+     "thinking": "طويل",
+     "type": "thinking"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "max_tokens",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/no-usage": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "بلا استهلاك",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "بلا استهلاك",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": null,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "text": "بلا استهلاك",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/notice": {
+  "events": [
+   {
+    "i": 0,
+    "message": "تجاهل المزوّد مستوى التفكير",
+    "type": "warning"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 1,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 3,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": [
+    "تجاهل المزوّد مستوى التفكير"
+   ]
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/provider-error": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": "تجاوز الحد",
+   "error_kind": "rate_limit",
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": 12.5,
+   "rounds": 1,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 170,
+    "output_tokens": 20,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/provider-error-after-cancel": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": true,
+   "cost": null,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/refusal": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "لا أستطيع",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "لا أستطيع",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": "رفض النموذج الإكمال",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "text": "لا أستطيع",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "refusal",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/refusal-empty": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": 0.001,
+   "error": "رفض النموذج الإكمال",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "refusal",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/text": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "أفكر",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 3,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 4,
+    "index": 1,
+    "kind": "text",
+    "text": "الجواب",
+    "type": "delta"
+   },
+   {
+    "i": 5,
+    "index": 1,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "thinking": "أفكر",
+     "type": "thinking"
+    },
+    {
+     "text": "الجواب",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "signature": "",
+     "thinking": "أفكر",
+     "type": "thinking"
+    },
+    {
+     "text": "الجواب",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/tool-use-without-calls": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "انتهيت",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "انتهيت",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "text": "انتهيت",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/tool-without-tools": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.001,
+   "error": "طلب النموذج أداة رغم أن الأدوات غير مفعّلة",
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": []
+   }
+  ]
+ },
+ "adapter/two-tool-rounds": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "سأقرأ",
+    "type": "delta"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 2,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "type": "block_stop"
+   },
+   {
+    "i": 4,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 6,
+    "text": "جولة أدوات 1/5",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 7,
+    "index": 3,
+    "type": "block_start"
+   },
+   {
+    "i": 8,
+    "index": 3,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    "i": 9,
+    "index": 4,
+    "type": "block_start"
+   },
+   {
+    "i": 10,
+    "index": 4,
+    "type": "block_stop"
+   },
+   {
+    "i": 11,
+    "index": 5,
+    "is_error": false,
+    "text": "نتيجة read_file #2",
+    "tool_use_id": "call_2",
+    "type": "tool_result"
+   },
+   {
+    "i": 12,
+    "index": 6,
+    "is_error": false,
+    "text": "نتيجة edit_file #2",
+    "tool_use_id": "call_3",
+    "type": "tool_result"
+   },
+   {
+    "i": 13,
+    "text": "جولة أدوات 2/5",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 14,
+    "index": 7,
+    "type": "block_start"
+   },
+   {
+    "i": 15,
+    "index": 7,
+    "kind": "text",
+    "text": "الخلاصة",
+    "type": "delta"
+   },
+   {
+    "i": 16,
+    "index": 7,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "id": "call_3",
+     "input": {},
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "content": "نتيجة edit_file #2",
+     "is_error": false,
+     "tool_use_id": "call_3",
+     "type": "tool_result"
+    },
+    {
+     "text": "الخلاصة",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.003,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "id": "call_3",
+     "input": {
+      "path": "f3.py"
+     },
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "content": "نتيجة edit_file #2",
+     "is_error": false,
+     "tool_use_id": "call_3",
+     "type": "tool_result"
+    },
+    {
+     "text": "الخلاصة",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 2,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 500,
+    "output_tokens": 70,
+    "rounds": 3
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "سأقرأ",
+        "type": "text"
+       },
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "سأقرأ",
+        "type": "text"
+       },
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_2",
+        "input": {
+         "path": "f2.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       },
+       {
+        "id": "call_3",
+        "input": {
+         "path": "f3.py"
+        },
+        "name": "edit_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #2",
+        "is_error": false,
+        "tool_use_id": "call_2",
+        "type": "tool_result"
+       },
+       {
+        "content": "نتيجة edit_file #2",
+        "is_error": false,
+        "tool_use_id": "call_3",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/unexpected-exception": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": 0.001,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": null,
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {
+    "input_tokens": 9,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": "ValueError",
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "adapter/unpriced": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 2,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 3,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 4,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 5,
+    "index": 2,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {},
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": null,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": null,
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "served-1",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "allow_tools": true,
+    "effort": "high",
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "m-1",
+    "system": "نظام",
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/auth": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": null,
+   "error": "مفتاح API غير صالح",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/bad-request": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": null,
+   "error": "خطأ API (400): max_tokens too large",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/cancel-between-rounds": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.004,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/cancel-during-tools": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "سأقرأ",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 3,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 4,
+    "index": 1,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 5,
+    "index": 1,
+    "type": "block_stop"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/cancel-mid-round": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 5,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "kind": "text",
+    "text": "جزء",
+    "type": "delta"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "جزء",
+     "type": "text"
+    }
+   ],
+   "cancel": true,
+   "cost": 0.004,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 322,
+    "output_tokens": 22,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/connection": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": null,
+   "error": "تعذّر الاتصال بـ API",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/connection-after-cancel": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": true,
+   "cost": null,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/exception-after-cancel": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": true,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {
+    "input_tokens": 100,
+    "output_tokens": 1,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/fallback-model": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "من البديل",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "من البديل",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "text": "من البديل",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-opus-5-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "betas": [
+     "server-side-fallback-2026-07-01"
+    ],
+    "channel": "beta",
+    "fallbacks": "default",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-fable-5-2",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/limit-ignored": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "⚠️ بلغ سقف 1 جولة أدوات؛ طلب أخير بلا أدوات",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 5,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "kind": "input",
+    "text": "{\"path\": \"f2.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.004,
+   "error": "بلغ سقف 1 جولة أدوات ولم يصل رد نهائي",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": true,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tool_choice": {
+     "type": "none"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/limit-then-final": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "جولة أدوات 1/2",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 5,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "kind": "input",
+    "text": "{\"path\": \"f2.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "type": "block_stop"
+   },
+   {
+    "i": 8,
+    "index": 3,
+    "is_error": false,
+    "text": "نتيجة read_file #2",
+    "tool_use_id": "call_2",
+    "type": "tool_result"
+   },
+   {
+    "i": 9,
+    "text": "⚠️ بلغ سقف 2 جولة أدوات؛ طلب أخير بلا أدوات",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 10,
+    "index": 4,
+    "type": "block_start"
+   },
+   {
+    "i": 11,
+    "index": 4,
+    "kind": "text",
+    "text": "ما وصلت إليه",
+    "type": "delta"
+   },
+   {
+    "i": 12,
+    "index": 4,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "text": "ما وصلت إليه",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.006,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "text": "ما وصلت إليه",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": true,
+   "usage": {
+    "cache_read_input_tokens": 120,
+    "input_tokens": 300,
+    "output_tokens": 60,
+    "rounds": 3
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_2",
+        "input": {
+         "path": "f2.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #2",
+        "is_error": false,
+        "tool_use_id": "call_2",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tool_choice": {
+     "type": "none"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/no-final-usage": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "input_tokens": 64,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/overloaded": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": null,
+   "error": "خطأ API (529): Overloaded",
+   "error_kind": "overloaded",
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/rate-limit": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": "تجاوز حد الاستخدام: حد الدقيقة",
+   "error_kind": "rate_limit",
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/refusal": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "لا أستطيع",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "لا أستطيع",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": "رفض النموذج الإكمال (cyber)",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "text": "لا أستطيع",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "refusal",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/refusal-plain": {
+  "events": [],
+  "job": {
+   "binding_retry": false,
+   "blocks": [],
+   "cancel": false,
+   "cost": 0.002,
+   "error": "رفض النموذج الإكمال",
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "refusal",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/signature-retry": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "تفكير",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 3,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 4,
+    "index": 1,
+    "kind": "text",
+    "text": "بعد التجريد",
+    "type": "delta"
+   },
+   {
+    "i": 5,
+    "index": 1,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 6,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 8,
+    "index": 2,
+    "type": "block_stop"
+   },
+   {
+    "i": 9,
+    "index": 3,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 10,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 11,
+    "index": 4,
+    "type": "block_start"
+   },
+   {
+    "i": 12,
+    "index": 4,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 13,
+    "index": 4,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": true,
+   "blocks": [
+    {
+     "signature": "sig-2",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "بعد التجريد",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.004,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "1fb65deeccf799a751266365",
+   "raw_final": [
+    {
+     "signature": "sig-2",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "بعد التجريد",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-old",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-2",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "بعد التجريد",
+        "type": "text"
+       },
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/signature-twice": {
+  "events": [],
+  "job": {
+   "binding_retry": true,
+   "blocks": [],
+   "cancel": false,
+   "cost": null,
+   "error": "خطأ API (400): messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.",
+   "error_kind": null,
+   "prefix_hash": "1fb65deeccf799a751266365",
+   "raw_final": null,
+   "real_model": null,
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {},
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-old",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/text": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "تفكير",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 3,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 4,
+    "index": 1,
+    "kind": "text",
+    "text": "الجواب",
+    "type": "delta"
+   },
+   {
+    "i": 5,
+    "index": 1,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "signature": "sig-1",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "الجواب",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "145c49970458db14dbf9d90d",
+   "raw_final": [
+    {
+     "signature": "sig-1",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "الجواب",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "سؤال سابق",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-old",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "جواب سابق",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/tool-use-without-exec": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "6109d43a435c98930b115dfa",
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": "tool_use",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 40,
+    "input_tokens": 100,
+    "output_tokens": 20,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    }
+   }
+  ]
+ },
+ "anthropic/two-tool-rounds": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "thinking"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "thinking",
+    "text": "تفكير",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 3,
+    "index": 1,
+    "type": "block_start"
+   },
+   {
+    "i": 4,
+    "index": 1,
+    "kind": "text",
+    "text": "سأقرأ",
+    "type": "delta"
+   },
+   {
+    "i": 5,
+    "index": 1,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 6,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 8,
+    "index": 2,
+    "type": "block_stop"
+   },
+   {
+    "i": 9,
+    "index": 3,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 10,
+    "text": "جولة أدوات 1/5",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 11,
+    "index": 4,
+    "type": "block_start"
+   },
+   {
+    "i": 12,
+    "index": 4,
+    "kind": "input",
+    "text": "{\"path\": \"f2.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 13,
+    "index": 4,
+    "type": "block_stop"
+   },
+   {
+    "block": {
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    "i": 14,
+    "index": 5,
+    "type": "block_start"
+   },
+   {
+    "i": 15,
+    "index": 5,
+    "kind": "input",
+    "text": "{\"path\": \"f3.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 16,
+    "index": 5,
+    "type": "block_stop"
+   },
+   {
+    "i": 17,
+    "index": 6,
+    "is_error": false,
+    "text": "نتيجة read_file #2",
+    "tool_use_id": "call_2",
+    "type": "tool_result"
+   },
+   {
+    "i": 18,
+    "index": 7,
+    "is_error": false,
+    "text": "نتيجة edit_file #2",
+    "tool_use_id": "call_3",
+    "type": "tool_result"
+   },
+   {
+    "i": 19,
+    "text": "جولة أدوات 2/5",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 20,
+    "index": 8,
+    "type": "block_start"
+   },
+   {
+    "i": 21,
+    "index": 8,
+    "kind": "text",
+    "text": "الخلاصة",
+    "type": "delta"
+   },
+   {
+    "i": 22,
+    "index": 8,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "signature": "sig-1",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "id": "call_3",
+     "input": {
+      "path": "f3.py"
+     },
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "content": "نتيجة edit_file #2",
+     "is_error": false,
+     "tool_use_id": "call_3",
+     "type": "tool_result"
+    },
+    {
+     "text": "الخلاصة",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.006,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "signature": "sig-1",
+     "thinking": "تفكير",
+     "type": "thinking"
+    },
+    {
+     "text": "سأقرأ",
+     "type": "text"
+    },
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "id": "call_2",
+     "input": {
+      "path": "f2.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "id": "call_3",
+     "input": {
+      "path": "f3.py"
+     },
+     "name": "edit_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #2",
+     "is_error": false,
+     "tool_use_id": "call_2",
+     "type": "tool_result"
+    },
+    {
+     "content": "نتيجة edit_file #2",
+     "is_error": false,
+     "tool_use_id": "call_3",
+     "type": "tool_result"
+    },
+    {
+     "text": "الخلاصة",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 2,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_creation_input_tokens": 7,
+    "cache_read_input_tokens": 80,
+    "input_tokens": 500,
+    "output_tokens": 70,
+    "rounds": 3
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-1",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "سأقرأ",
+        "type": "text"
+       },
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig-1",
+        "thinking": "تفكير",
+        "type": "thinking"
+       },
+       {
+        "text": "سأقرأ",
+        "type": "text"
+       },
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_2",
+        "input": {
+         "path": "f2.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       },
+       {
+        "id": "call_3",
+        "input": {
+         "path": "f3.py"
+        },
+        "name": "edit_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #2",
+        "is_error": false,
+        "tool_use_id": "call_2",
+        "type": "tool_result"
+       },
+       {
+        "content": "نتيجة edit_file #2",
+        "is_error": false,
+        "tool_use_id": "call_3",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/unexpected-exception": {
+  "events": [
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "text",
+    "text": "جزء",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "text": "جزء",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.002,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": null,
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 0,
+   "stop_reason": null,
+   "tool_limit": false,
+   "usage": {
+    "input_tokens": 31,
+    "output_tokens": 4,
+    "rounds": 1
+   },
+   "warnings": []
+  },
+  "raised": "ValueError",
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ },
+ "anthropic/unpriced": {
+  "events": [
+   {
+    "block": {
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    "i": 0,
+    "index": 0,
+    "type": "block_start"
+   },
+   {
+    "i": 1,
+    "index": 0,
+    "kind": "input",
+    "text": "{\"path\": \"f1.py\"}",
+    "type": "delta"
+   },
+   {
+    "i": 2,
+    "index": 0,
+    "type": "block_stop"
+   },
+   {
+    "i": 3,
+    "index": 1,
+    "is_error": false,
+    "text": "نتيجة read_file #1",
+    "tool_use_id": "call_1",
+    "type": "tool_result"
+   },
+   {
+    "i": 4,
+    "text": "جولة أدوات 1/3",
+    "type": "status"
+   },
+   {
+    "block": {
+     "name": null,
+     "type": "text"
+    },
+    "i": 5,
+    "index": 2,
+    "type": "block_start"
+   },
+   {
+    "i": 6,
+    "index": 2,
+    "kind": "text",
+    "text": "تم",
+    "type": "delta"
+   },
+   {
+    "i": 7,
+    "index": 2,
+    "type": "block_stop"
+   }
+  ],
+  "job": {
+   "binding_retry": false,
+   "blocks": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "cancel": false,
+   "cost": 0.0,
+   "error": null,
+   "error_kind": null,
+   "prefix_hash": "7317bf09111b047c5e618a25",
+   "raw_final": [
+    {
+     "id": "call_1",
+     "input": {
+      "path": "f1.py"
+     },
+     "name": "read_file",
+     "type": "tool_use"
+    },
+    {
+     "content": "نتيجة read_file #1",
+     "is_error": false,
+     "tool_use_id": "call_1",
+     "type": "tool_result"
+    },
+    {
+     "text": "تم",
+     "type": "text"
+    }
+   ],
+   "real_model": "claude-sonnet-4-5",
+   "retry_after": null,
+   "rounds": 1,
+   "stop_reason": "end_turn",
+   "tool_limit": false,
+   "usage": {
+    "cache_read_input_tokens": 80,
+    "input_tokens": 200,
+    "output_tokens": 40,
+    "rounds": 2
+   },
+   "warnings": []
+  },
+  "raised": null,
+  "requests": [
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   },
+   {
+    "channel": "messages",
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "اقرأ الملف ثم لخّصه",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "call_1",
+        "input": {
+         "path": "f1.py"
+        },
+        "name": "read_file",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "نتيجة read_file #1",
+        "is_error": false,
+        "tool_use_id": "call_1",
+        "type": "tool_result"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4-5",
+    "system": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "نظام",
+      "type": "text"
+     }
+    ],
+    "thinking": {
+     "display": "summarized",
+     "type": "adaptive"
+    },
+    "tools": [
+     {
+      "description": "قراءة ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "read_file"
+     },
+     {
+      "description": "تعديل ملف",
+      "input_schema": {
+       "properties": {
+        "path": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "name": "edit_file"
+     }
+    ]
+   }
+  ]
+ }
+}

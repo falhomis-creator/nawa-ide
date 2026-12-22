@@ -1,4 +1,5 @@
-"""حلقة أدوات Anthropic Messages API: جولة مبثوثة ⇒ تنفيذ الأدوات ⇒ جولة… حتى الرد النهائي، مع بصمة البادئة التي يرتبط بها توقيع التفكير.
+"""سائق Anthropic Messages API لحلقة الأدوات الموحّدة (‎agent/loop.py‎): الطلب المبثوث، وبصمة البادئة التي يرتبط بها توقيع
+التفكير، وإعادة المحاولة مرة عند خطأ التوقيع، والبديل الخادمي، و ‎tool_choice‎ في طلب السقف الأخير. تكرار الجولات في النواة وحدها.
 
 العميل وحزمة anthropic يصلان وسيطين (الاختبارات تحقن عميلاً وهمياً)، والأدوات تُنفَّذ عبر ‎exec_calls‎ من agent/executor.py."""
 from __future__ import annotations
@@ -7,6 +8,8 @@ import hashlib
 import json
 import re
 from typing import Callable, Optional
+
+from .loop import Driver, Meter, Round, add_usage, run_rounds   # noqa: F401 — add_usage يُستورد من هنا (chat_module)
 
 # رفض سلامة ⇒ يكمل نموذج بديل داخل الطلب نفسه (API وحده)
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"}
@@ -56,14 +59,6 @@ def is_thinking_signature_error(e) -> bool:
     return bool(_BINDING_ERR.search(f"{getattr(e, 'message', '') or ''} {e}"))
 
 
-def add_usage(acc: dict, usage: Optional[dict]) -> None:
-    """يجمع حقول التوكنز من جولات دور واحد (API)."""
-    for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
-        v = (usage or {}).get(k)
-        if isinstance(v, int):
-            acc[k] = acc.get(k, 0) + v
-
-
 def api_round(anthropic, client, job, model: str, kw: dict, part: dict):
     """جولة واحدة مبثوثة ⇒ الرسالة النهائية، أو None عند الإيقاف. part يُملأ بالاستهلاك من أحداث البث."""
     if model in FALLBACK_MODELS:
@@ -99,85 +94,75 @@ def api_round(anthropic, client, job, model: str, kw: dict, part: dict):
         return s.get_final_message()
 
 
+class AnthropicDriver(Driver):
+    """كتل كل جولة تُعاد كما هي (التفكير بتوقيعه)، والاستهلاك يُجمع من كل الجولات."""
+
+    def __init__(self, job, anthropic, client, model: str, kw: dict, messages: list, head, price: Callable):
+        self.job, self.anthropic, self.client, self.model, self.kw, self.messages, self.head = job, anthropic, client, model, kw, messages, head
+        self.meter = Meter(price, strict=False)
+        self.n_prefix = len(messages)   # ما سبق هذا الرد (التاريخ + رسالة المستخدم): بصمته تُحفظ مع الرد
+        job.prefix_hash = prefix_hash(head, messages)
+        self.part: Optional[dict] = None        # استهلاك الجولة الجارية من أحداث البث (يُحسب حتى لو أُوقفت)
+
+    def _stream(self):
+        self.part = {}
+        return api_round(self.anthropic, self.client, self.job, self.model, dict(self.kw, messages=self.messages), self.part)
+
+    def round(self) -> Optional[Round]:
+        job = self.job
+        try:
+            final = self._stream()
+        except Exception as e:      # noqa: BLE001 — شبكة أمان لخطأ توقيع التفكير فقط؛ غيره يمر كما هو
+            if job.binding_retry or job.cancel or not is_thinking_signature_error(e):
+                raise
+            # 400 «Invalid signature in thinking block»: تُجرَّد كل كتل التفكير مما سبق رسالة المستخدم
+            # (حذف كل التفكير السابق صالح للتوقيع؛ تفكير جولات هذا الدور يبقى) ويُعاد الطلب مرة واحدة
+            job.binding_retry = True
+            prev = strip_thinking(self.messages[:self.n_prefix])
+            self.messages = prev + self.messages[self.n_prefix:]
+            self.n_prefix = len(prev)
+            job.prefix_hash = prefix_hash(self.head, prev)
+            final = self._stream()
+        usage = final.usage.model_dump(mode="json", exclude_none=True) if final is not None and final.usage else self.part
+        self.part = None
+        self.meter.add(usage, (final.model if final is not None else None) or job.real_model or self.model)
+        if final is None:           # أُوقف أو انقطع في منتصف الجولة
+            return None
+        raw = [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in final.content]
+        det = getattr(final, "stop_details", None)
+        return Round(raw, final.stop_reason, final.model, f" ({getattr(det, 'category', None)})" if det else "")
+
+    def extend(self, r: Round, results: list) -> None:
+        self.messages = self.messages + [{"role": "assistant", "content": r.blocks}, {"role": "user", "content": results}]
+
+    def forbid_tools(self) -> None:
+        self.kw["tool_choice"] = {"type": "none"}
+
+    def failed(self, e: Exception) -> bool:
+        job, anthropic = self.job, self.anthropic
+        if isinstance(e, anthropic.AuthenticationError):
+            job.error = "مفتاح API غير صالح"
+        elif isinstance(e, anthropic.RateLimitError):
+            job.error = f"تجاوز حد الاستخدام: {e.message}"
+            job.error_kind = "rate_limit"
+        elif isinstance(e, anthropic.APIStatusError):
+            job.error = f"خطأ API ({e.status_code}): {e.message}"
+            job.error_kind = "overloaded" if e.status_code >= 500 else None
+        elif isinstance(e, anthropic.APIConnectionError):
+            if not job.cancel:
+                job.error = "تعذّر الاتصال بـ API"
+        else:                       # إغلاق البث عند «إيقاف» يرمي من داخل التكرار
+            return bool(job.cancel)
+        return True
+
+    def settle(self) -> None:
+        if self.part:
+            self.meter.add(self.part, self.job.real_model or self.model)
+
+
 def run_turn(job, anthropic, client, model: str, kw: dict, messages: list, head, exec_calls: Optional[Callable], max_rounds: int,
              price: Callable) -> None:
     """دور Anthropic: طلب مبثوث، وإن انتهى بـ tool_use تُنفَّذ الأدوات محلياً ويُتابَع حتى الرد النهائي.
-    كتل كل جولة تُعاد كما هي (التفكير بتوقيعه)، والاستهلاك يُجمع من كل الجولات.
     kw: وسائط الطلب بلا messages · head: بصمة (system, tools) · exec_calls(calls) ⇒ (نتائج، بلغ السقف؟) أو None بلا أدوات ·
     price(usage, model) ⇒ تكلفة أو None."""
-    n_prefix = len(messages)            # ما سبق هذا الرد (التاريخ + رسالة المستخدم): بصمته تُحفظ مع الرد
-    job.prefix_hash = prefix_hash(head, messages)
-    raw_all: list = []
-    total: dict = {}
-    cost = 0.0
-    part: Optional[dict] = None         # استهلاك الجولة الجارية من أحداث البث (يُحسب حتى لو أُوقفت)
-    try:
-        while True:
-            part = {}
-            try:
-                final = api_round(anthropic, client, job, model, dict(kw, messages=messages), part)
-            except Exception as e:      # noqa: BLE001 — شبكة أمان لخطأ توقيع التفكير فقط؛ غيره يمر كما هو
-                if job.binding_retry or job.cancel or not is_thinking_signature_error(e):
-                    raise
-                # 400 «Invalid signature in thinking block»: تُجرَّد كل كتل التفكير مما سبق رسالة المستخدم
-                # (حذف كل التفكير السابق صالح للتوقيع؛ تفكير جولات هذا الدور يبقى) ويُعاد الطلب مرة واحدة
-                job.binding_retry = True
-                prev = strip_thinking(messages[:n_prefix])
-                messages = prev + messages[n_prefix:]
-                n_prefix = len(prev)
-                job.prefix_hash = prefix_hash(head, prev)
-                continue
-            usage = final.usage.model_dump(mode="json", exclude_none=True) if final is not None and final.usage else part
-            part = None
-            add_usage(total, usage)
-            cost += price(usage, (final.model if final is not None else None) or job.real_model or model) or 0.0
-            if final is None:           # أُوقف أو انقطع في منتصف الجولة
-                break
-            raw = [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in final.content]
-            raw_all.extend(raw)
-            job.stop_reason, job.real_model = final.stop_reason, final.model
-            if final.stop_reason == "refusal":
-                det = getattr(final, "stop_details", None)
-                job.error = "رفض النموذج الإكمال" + (f" ({getattr(det, 'category', None)})" if det else "")
-            if final.stop_reason != "tool_use" or exec_calls is None or job.cancel:
-                if not job.cancel:
-                    job.raw_final = raw_all
-                break
-            if job.tool_limit:          # طلب السقف الأخير طلب أدوات رغم tool_choice=none: لا حلقة لا نهائية
-                job.error = f"بلغ سقف {max_rounds} جولة أدوات ولم يصل رد نهائي"
-                break
-            calls = [b for b in raw if b.get("type") == "tool_use"]
-            results, limit = exec_calls(calls)
-            if job.cancel:
-                break
-            raw_all.extend(results)
-            messages = messages + [{"role": "assistant", "content": raw}, {"role": "user", "content": results}]
-            if limit:
-                job.tool_limit = True
-                kw["tool_choice"] = {"type": "none"}
-                job.emit({"type": "status", "text": f"⚠️ بلغ سقف {max_rounds} جولة أدوات؛ طلب أخير بلا أدوات"})
-            else:
-                job.rounds += 1
-                job.emit({"type": "status", "text": f"جولة أدوات {job.rounds}/{max_rounds}"})
-    except anthropic.AuthenticationError:
-        job.error = "مفتاح API غير صالح"
-    except anthropic.RateLimitError as e:
-        job.error = f"تجاوز حد الاستخدام: {e.message}"
-        job.error_kind = "rate_limit"
-    except anthropic.APIStatusError as e:
-        job.error = f"خطأ API ({e.status_code}): {e.message}"
-        job.error_kind = "overloaded" if e.status_code >= 500 else None
-    except anthropic.APIConnectionError:
-        if not job.cancel:
-            job.error = "تعذّر الاتصال بـ API"
-    except Exception as e:      # noqa: BLE001 — إغلاق البث عند «إيقاف» يرمي من داخل التكرار
-        if not job.cancel:
-            raise
-    finally:
-        if part:
-            add_usage(total, part)
-            cost += price(part, job.real_model or model) or 0.0
-        if total:
-            total["rounds"] = job.rounds + (1 if job.tool_limit else 0) + 1
-        job.usage = total
-        job.cost = round(cost, 6) if total else None
+    run_rounds(job, AnthropicDriver(job, anthropic, client, model, kw, messages, head, price), exec_calls, max_rounds)

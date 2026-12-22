@@ -2,8 +2,8 @@
 
     approvals.py        بوابة موافقة المالك (انتظار القرار وحسمه)
     executor.py         تنفيذ أدوات المشروع لمزوّدي HTTP عبر ProjectTools، وتنسيق أدوات الكتابة والأوامر
-    loop.py             حلقة الأدوات للمحوّلات (OpenAI-compat و Gemini)
-    anthropic_loop.py   حلقة الأدوات لـ Anthropic Messages API
+    loop.py             حلقة الأدوات الموحّدة: نواة الجولات (‎run_rounds‎) وسائق المحوّلات (OpenAI-compat و Gemini)
+    anthropic_loop.py   سائق Anthropic Messages API: بصمة البادئة، إعادة المحاولة عند خطأ توقيع التفكير، البديل الخادمي
     cli_gate.py         حارس Claude CLI (طلبات الإذن عبر stdio)
     modes.py            أوضاع الوكيل ask / plan / agent / debug: الأدوات والصلاحية الفعلية والتعليمة وأعلام CLI
     checkpoints.py      نقاط الاسترجاع: لقطة قبل أول تعديل، فرق، استرجاع قابل للتراجع

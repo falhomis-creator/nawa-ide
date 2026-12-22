@@ -113,12 +113,12 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_loop tests.test_agent`
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_providers tests.test_e2e`
 
-- [ ] T030 `tests/test_loop.py`: تسجيل ذهبي للحلقتين الحاليتين (أدوات، سقف الجولات، إيقاف، رفض، خطأ توقيع التفكير، استهلاك جزئي)
-- [ ] T031 نواة `run_rounds` في `agent/loop.py` وواجهة السائق (`round` · `extend` · `forbid_tools` · ترجمة الأخطاء)
-- [ ] T032 سائق المحوّلات، و `loop.run_turn` غلافاً بالتوقيع الحالي
-- [ ] T033 سائق Anthropic: بصمة البادئة، إعادة المحاولة عند خطأ التوقيع، البديل الخادمي، `tool_choice`؛ و `anthropic_loop.run_turn` غلافاً
-- [ ] T034 إعادة تشغيل الاختبار الذهبي وكل الطقوم القائمة بلا تعديل
-- [ ] T035 تحديث وصف الحزمة وخريطة الكود
+- [x] T030 `tests/test_loop.py`: تسجيل ذهبي للحلقتين الحاليتين (أدوات، سقف الجولات، إيقاف، رفض، خطأ توقيع التفكير، استهلاك جزئي)
+- [x] T031 نواة `run_rounds` في `agent/loop.py` وواجهة السائق (`round` · `extend` · `forbid_tools` · ترجمة الأخطاء)
+- [x] T032 سائق المحوّلات، و `loop.run_turn` غلافاً بالتوقيع الحالي
+- [x] T033 سائق Anthropic: بصمة البادئة، إعادة المحاولة عند خطأ التوقيع، البديل الخادمي، `tool_choice`؛ و `anthropic_loop.run_turn` غلافاً
+- [x] T034 إعادة تشغيل الاختبار الذهبي وكل الطقوم القائمة بلا تعديل
+- [x] T035 تحديث وصف الحزمة وخريطة الكود
 
 ## المهمة 5 — عدّاد السياق والضغط (Auto-Compaction)
 
