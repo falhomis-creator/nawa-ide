@@ -25,7 +25,8 @@ KEY_RE = re.compile(r"^[\x21-\x7e]{4,1000}$")           # ترويسة HTTP: ‏
 MAX_ACCOUNTS = 60
 MAX_MODELS = 3000
 FIELDS = ("id", "provider", "label", "preset", "base_url", "enabled", "priority", "default_model", "models", "models_at", "last_check",
-          "created")
+          "created", "think_tags")
+THINK_TAGS = ("auto", "off")            # حقل اختياري: غيابه في ملف قائم = auto
 
 
 def now() -> str:
@@ -157,6 +158,7 @@ class Registry:
         key = self.key(acc)
         out = {"ref": acc.ref, "id": acc.id, "provider": acc.provider, "label": acc.label, "preset": acc.preset, "base_url": acc.base_url,
                "enabled": acc.enabled, "priority": acc.priority, "default_model": acc.default_model, "ready": self.ready(acc),
+               "think_tags": acc.think_tags,
                "key_set": bool(key), "key_hint": mask(key), "models_count": len(acc.models), "models_at": acc.models_at,
                "last_check": acc.last_check,
                "managed_by": "accounts" if acc.provider == "cli" else ("chat-key" if acc.ref == LEGACY_API else "providers")}
@@ -203,6 +205,12 @@ class Registry:
             raise ProviderError("المفتاح غير صالح (مسافات أو أحرف غير مسموحة)")
         return v
 
+    @staticmethod
+    def _think_tags(v) -> str:
+        if v not in THINK_TAGS:
+            raise ProviderError("think_tags: auto أو off")
+        return v
+
     def add(self, body: dict) -> dict:
         preset = PRESETS.get(str(body.get("preset") or ""))
         if preset is None:
@@ -219,6 +227,8 @@ class Registry:
         row = {"id": "", "provider": preset["provider"], "label": self._label(body.get("label") or preset["label"]), "preset": body["preset"],
                "base_url": base, "enabled": True, "priority": self._priority(body.get("priority", 5)),
                "default_model": self._model(body.get("default_model")), "models": [], "models_at": None, "last_check": None, "created": now()}
+        if "think_tags" in body:
+            row["think_tags"] = self._think_tags(body["think_tags"])
 
         def mutate(d):
             rows = d.setdefault("accounts", [])
@@ -261,6 +271,8 @@ class Registry:
                 r["priority"] = self._priority(body["priority"])
             if "default_model" in body:
                 r["default_model"] = self._model(body["default_model"])
+            if "think_tags" in body:
+                r["think_tags"] = self._think_tags(body["think_tags"])
             if key:
                 self.secrets.put(acc.id, key)
                 r["last_check"] = None

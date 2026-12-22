@@ -118,11 +118,11 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_archive`
 - `bash tests/run_tests.sh`
 
-- [ ] T030 إنشاء `providers/think_split.py`: آلة حالة خالصة تستقبل مقاطع نص وتعيد مقاطع `thinking` و `text` مع حجز بادئة الوسم المحتملة
-- [ ] T031 ربطها في بث `providers/openai_compat.py`: كتل وأحداث بالترتيب، وتعطيل تلقائي عند وصول تفكير أصلي
-- [ ] T032 تطبيقها على `complete()` غير المبثوث المستعمل في استخراج الذاكرة
-- [ ] T033 إعداد الحساب `think_tags` (`auto` أو `off`) في `providers/registry.py` كحقل اختياري لا يكسر الملف القائم
-- [ ] T034 إنشاء `tests/test_think_split.py` (كل التقسيمات، code fence، غير مغلق، فارغ، مسافات، أدوات بعد التفكير)، ثم بوابة التحقق كاملة
+- [x] T030 إنشاء `providers/think_split.py`: آلة حالة خالصة تستقبل مقاطع نص وتعيد مقاطع `thinking` و `text` مع حجز بادئة الوسم المحتملة
+- [x] T031 ربطها في بث `providers/openai_compat.py`: كتل وأحداث بالترتيب، وتعطيل تلقائي عند وصول تفكير أصلي
+- [x] T032 تطبيقها على `complete()` غير المبثوث المستعمل في استخراج الذاكرة
+- [x] T033 إعداد الحساب `think_tags` (`auto` أو `off`) في `providers/registry.py` كحقل اختياري لا يكسر الملف القائم
+- [x] T034 إنشاء `tests/test_think_split.py` (كل التقسيمات، code fence، غير مغلق، فارغ، مسافات، أدوات بعد التفكير)، ثم بوابة التحقق كاملة
 
 ## المهمة 5 — محلّل Spec-Kit وخدمته (قراءة فقط)
 

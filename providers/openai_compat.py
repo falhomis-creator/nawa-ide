@@ -8,6 +8,7 @@ from typing import Callable, Optional
 
 from .base import Adapter, BlockWriter, ProviderError, RoundResult, TurnRequest, redact, result_text
 from .presets import PRESETS
+from .think_split import ThinkSplitter
 from .transport import get_json, http_error, post_sse
 
 STOP = {"stop": "end_turn", "tool_calls": "tool_use", "function_call": "tool_use", "length": "max_tokens", "content_filter": "refusal"}
@@ -49,7 +50,8 @@ def to_messages(system: str, messages: list, echo: str = "", with_tools: bool = 
                 calls.append(c)
         if calls:
             msg["tool_calls"] = calls
-        thinking = [b for b in blocks if b.get("type") == "thinking"]
+        # تفكير فُصل من وسم ‎<think>‎ في النص ليس تفكيراً أصلياً للمزوّد: لا يُعاد إرساله
+        thinking = [b for b in blocks if b.get("type") == "thinking" and b.get("source") != "think_tag"]
         if echo == "reasoning_content" and with_tools:
             # DeepSeek: مع الأدوات يُعاد تفكير كل الردود السابقة وإلا 400؛ رد جاء من نموذج آخر لا تفكير له يُعاد ⇒ نص فارغ
             msg["reasoning_content"] = "".join(b.get("thinking") or "" for b in thinking)
@@ -162,6 +164,14 @@ class OpenAICompatAdapter(Adapter):
         current: dict = {}              # index المزوّد ⇒ مفتاح الاستدعاء الحالي
         model, finish, cost, ended = None, None, None, False
         details: list = []
+        split = ThinkSplitter() if self.account.think_tags != "off" else None       # ‎<think>‎ في بداية النص ⇒ كتلة تفكير
+
+        def put(parts: list) -> None:
+            for kind, s in parts:
+                if kind == "thinking":
+                    w.thinking(s)["source"] = "think_tag"
+                else:
+                    w.text(s)
 
         def chunks():
             if first is not None:
@@ -191,18 +201,28 @@ class OpenAICompatAdapter(Adapter):
             for ch in d.get("choices") or []:
                 delta = ch.get("delta") or {}
                 think = delta.get("reasoning_content") or delta.get("reasoning")
+                if split is not None and ((isinstance(think, str) and think) or delta.get("reasoning_details")):
+                    put(split.disable())                # تفكير أصلي من المزوّد: الفاصل يتوقف في هذا الرد
+                    split = None
                 if isinstance(think, str) and think:
                     w.thinking(think)
                 if isinstance(delta.get("reasoning_details"), list):
                     _merge_details(details, delta["reasoning_details"])
                 if isinstance(delta.get("content"), str) and delta["content"]:
-                    w.text(delta["content"])
+                    if split is not None:
+                        put(split.feed(delta["content"]))
+                    else:
+                        w.text(delta["content"])
+                if split is not None and delta.get("tool_calls"):
+                    put(split.flush())                  # ما حُجز من النص يخرج قبل كتلة الأداة (الترتيب كما وصل)
                 for tc in delta.get("tool_calls") or []:
                     self._tool_delta(w, calls, current, tc)
                 finish = ch.get("finish_reason") or finish
         events.close()
         if not ended and finish is None:
             raise ProviderError("انقطع البث قبل اكتمال الرد", "network", 502)
+        if split is not None:
+            put(split.flush())
         for c in calls.values():
             b = w.blocks[c["i"]]
             try:
@@ -213,7 +233,7 @@ class OpenAICompatAdapter(Adapter):
                 b["input"], b["input_error"] = {}, c["args"][:300]
         w.close_all()
         if details:                     # تُحفظ مع التفكير وتُعاد كما هي في الجولات التالية
-            t = next((b for b in w.blocks if b["type"] == "thinking"), None)
+            t = next((b for b in w.blocks if b["type"] == "thinking" and b.get("source") != "think_tag"), None)
             if t is None:
                 t = {"type": "thinking", "thinking": ""}
                 w.blocks.insert(0, t)

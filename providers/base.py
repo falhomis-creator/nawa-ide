@@ -50,6 +50,7 @@ class Account:
     priority: int = 5
     default_model: str = ""
     config_dir: str = ""                # حسابات CLI: قيمة CLAUDE_CONFIG_DIR ("" = ‎~/.claude)
+    think_tags: str = "auto"            # OpenAI-compat: فصل ‎<think>‎ في بداية النص إلى كتلة تفكير — auto | off
     models: list = field(default_factory=list)
     models_at: Optional[str] = None
     last_check: Optional[dict] = None
