@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, mentions, modes, turn_context as tctx
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, compaction, executor, loop, mentions, modes, turn_context as tctx
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
@@ -94,6 +94,7 @@ DEFAULT_SETTINGS = {
     "repomap_budget": 12000,          # أقصى محارف خريطة المستودع ‎@map‎ (agent/repomap.py)
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
+    **compaction.DEFAULTS,            # الضغط وعدّاد السياق (agent/compaction.py)
 }
 RETRYABLE = ("stopped", "error", "interrupted")
 CONTINUABLE = ("stopped", "interrupted")
@@ -475,6 +476,7 @@ class Chat:
         self.trash_dir = self.data_dir / "trash"
         self.checkpoints = checkpoints.Store(self.data_dir / "checkpoints", lambda: self.settings()["checkpoint_keep"])
         self.mentions = mentions.Resolver(self)         # ‎@file‎ / ‎@folder‎ / ‎@git‎ / ‎@archive‎ / ‎@spec‎ / ‎@map‎ ⇒ سياق الدور
+        self.compactor = compaction.Compactor(self, MODEL_ALIASES)     # عدّاد السياق والضغط غير المتلف (agent/compaction.py)
         self.claude_finder = claude_finder
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -546,6 +548,11 @@ class Chat:
                     v = max(lo, min(hi, int(v)))
                 except (TypeError, ValueError):
                     raise ArchiveError(f"{k}: رقم غير صالح")
+            if k in compaction.DEFAULTS:
+                try:
+                    v = compaction.check_setting(k, v)
+                except ValueError as e:
+                    raise ArchiveError(str(e))
             if k == "api_cmd_timeout":
                 try:
                     v = max(1, min(ptools.CMD_TIMEOUT_MAX, int(v)))
@@ -920,6 +927,7 @@ class Chat:
             con.execute("DELETE FROM messages WHERE conversation_uuid = ?", (uid,))
             con.execute("DELETE FROM chat_attachments WHERE conversation_uuid = ?", (uid,))
             con.execute("DELETE FROM memory_proposals WHERE conversation_uuid = ?", (uid,))
+            self.compactor.forget(con, uid)
             con.execute("DELETE FROM conversations WHERE uuid = ?", (uid,))
         moved = None
         folder = self.attach_dir / uid
@@ -1829,6 +1837,7 @@ class Chat:
     def _run_api(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
         """دور API: يجهّز الطلب (system، الأدوات، التاريخ ببصمة بادئته) ثم يسلّمه لحلقة agent/anthropic_loop.py."""
         anthropic, client = self._client_for(job)
+        ctx, rows = self.compactor.before_turn(job, ctx, rows, user_content, st)
         model = MODEL_ALIASES.get(job.model, job.model)
         defs = ptools.tool_defs_cached(job.perm) if job.tools else []
         system = [{"type": "text", "text": ctx["text"], "cache_control": {"type": "ephemeral"}}]
@@ -1857,6 +1866,7 @@ class Chat:
     def _run_adapter(self, job: Job, ctx: dict, rows: list, user_content: list, st: dict) -> None:
         """دور عبر محوّل من providers/: السياق والتاريخ والأدوات والموافقات نفسها، والبث إلى أحداث Job نفسها."""
         acc = self.registry.get(job.account)
+        ctx, rows = self.compactor.before_turn(job, ctx, rows, user_content, st)
         system, tools, defs = ctx["text"], None, []
         if job.tools:
             tools, note = executor.project_tools(job, st)

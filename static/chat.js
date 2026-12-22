@@ -548,6 +548,7 @@
     bindMsgs(box); paintActions();
     const o = el('chOlder');
     if (o) o.onclick = () => { const s = el('chScroll'), h = s.scrollHeight; C.shownFrom = Math.max(0, C.shownFrom - PAGE); paintMessages(); s.scrollTop = s.scrollHeight - h; };
+    notify('painted');
   }
   async function paintHeader() {
     const b = el('chCtx');
@@ -826,6 +827,7 @@
   async function send() {
     if (C.streaming) return;
     const text = input.value.trim();
+    if (EXT().some(x => x.command && x.command(text))) { input.value = ''; input.style.height = 'auto'; return; }       // ‎/compact‎ (context.js)
     if (C.atts.some(a => a.uploading)) { toast('انتظر اكتمال رفع المرفقات', 'warn'); return; }
     const atts = C.atts.filter(a => a.id);
     if (!text && !atts.length) return;

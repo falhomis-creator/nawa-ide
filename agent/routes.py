@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 import project_tools as ptools
 
-from . import checkpoints, mentions, modes, repomap, speckit, speckit_run
+from . import checkpoints, compaction, mentions, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js", "context-ui.js": "context.js"}        # المسار ⇒ الملف في static/
@@ -43,7 +43,7 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     async def run(fn, *a, **kw):
         try:
             return await run_in_threadpool(lambda: fn(*a, **kw))
-        except (checkpoints.CheckpointError, speckit.SpecKitError) as e:
+        except (checkpoints.CheckpointError, speckit.SpecKitError, compaction.CompactionError) as e:
             raise HTTPException(e.status, getattr(e, "detail", None) or str(e))
         except ptools.ToolError as e:
             raise HTTPException(400, str(e))
@@ -124,6 +124,20 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
         return {"items": await run(lambda: chat.mentions.suggest(kind, q, ws_tools(root).root, limit))}
 
     # ── Spec-Kit: قراءة فقط ─────────────────────────────────────────────────────────────────────────────
+    @router.get("/api/agent/context")
+    async def agent_context(conversation: str, model: str = ""):
+        return await run(chat.compactor.meter, conversation, model or None)
+
+    @router.post("/api/agent/compact")
+    async def agent_compact(request: Request):
+        body = await body_of(request)
+        return await run(chat.compactor.compact, str(body.get("conversation") or ""), body)
+
+    @router.post("/api/agent/compact/undo")
+    async def agent_compact_undo(request: Request):
+        body = await body_of(request)
+        return await run(chat.compactor.undo, str(body.get("conversation") or ""))
+
     @router.get("/api/speckit/roots")
     async def sk_list_roots():
         return await run(kit.roots)

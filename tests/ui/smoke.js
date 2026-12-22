@@ -66,6 +66,7 @@ function sse(events) {
   return { ok: true, status: 200, json: async () => ({}), body: { getReader: () => ({ read: async () => (i < events.length ? { done: false, value: enc.encode('data: ' + JSON.stringify(Object.assign({ i }, events[i++])) + '\n\n') } : { done: true }) }) } };
 }
 let verifyTries = 0;
+const METER = { compacted: null };
 async function fetchMock(url, opt) {
   opt = opt || {};
   const method = (opt.method || 'GET').toUpperCase(), u = new URL(url, 'http://127.0.0.1:9'), p = u.pathname;
@@ -84,6 +85,14 @@ async function fetchMock(url, opt) {
   if (p === '/api/agent/checkpoints/cp1/diff') return json({ id: 'cp1', files: [{ path: 'a.py', status: 'modified', diff: '--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n', plus: 1, minus: 1, binary: false, truncated: false },
                                                                      { path: 'b.bin', status: 'modified', diff: '', plus: 0, minus: 0, binary: true, truncated: false }] });
   if (/^\/api\/agent\/checkpoints\/[^/]+\/restore$/.test(p)) return json({ restored: ['a.py'], deleted: [], recreated: [], unchanged: ['b.bin'], skipped: [], includes: [], safety_checkpoint: body && body.dry_run ? null : 'safe1', dry_run: !!(body && body.dry_run) });
+  if (p === '/api/agent/context' || p === '/api/agent/compact' || p === '/api/agent/compact/undo') {
+    const uid = u.searchParams.get('conversation') || (body && body.conversation);
+    if (p.endsWith('/compact')) METER.compacted = uid; else if (p.endsWith('/undo')) METER.compacted = null;
+    const on = METER.compacted === uid;
+    return json({ conversation: uid, model: 'sonnet', provider: 'openai', window: 200000, used: on ? 9000 : 36000, ratio: on ? 0.045 : 0.18, source: on ? 'estimate' : 'usage',
+      threshold: 0.8, keep: 6, auto: true, auto_paused: false, cli: false, turns: on ? 6 : 12, can_compact: !on,
+      compaction: on ? { id: 'k1', upto_seq: 1, created_at: 'x', model: 'sonnet', chars: 420, messages: 1, turns: 1, auto: false, after_message_id: 'm1', summary: 'ملخّص ما سبق' } : null });
+  }
   if (p === '/api/agent/mentions/suggest') {
     const kind = u.searchParams.get('kind'), q = (u.searchParams.get('q') || '').toLowerCase();
     const all = kind === 'file' ? ['src/app.py', 'src/util.py', 'README.md'] : kind === 'folder' ? ['src'] : [];
@@ -321,6 +330,26 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   check('شرائح الإشارات على رسالة المستخدم', $$('#chMsgs .chUser .cxSent .cxChip .cxRef').map(n => n.textContent).join() === '@git,@folder:src', $$('#chMsgs .cxSent .cxChip').map(n => n.textContent).join());
   type('بلا إشارات'); click($('#chSend')); await wait(200);
   check('بلا شرائح لا يُرسل الحقل', !('mentions' in lastPost().body));
+
+  // مؤشر السياق والضغط (003 T5): المؤشر، النافذة، الضغط والتراجع، الفاصل، وأمر ‎/compact‎
+  click($('#chList .chItem[data-c="c1"]')); await wait(200);
+  const meter = $('#cxMeter');
+  check('مؤشر السياق يظهر للمحادثة المفتوحة', $('#chTitle').textContent === 'محادثة قديمة' && meter && !meter.classList.contains('hidden') && meter.textContent.includes('~18%'), meter && meter.textContent);
+  check('لا فاصل قبل الضغط', $$('#chMsgs .cxDivider').length === 0);
+  click(meter); await wait(30);
+  check('نافذة السياق تعرض التقدير وزر الضغط', !$('#chModal').classList.contains('hidden') && !!$('#chModal #cxCompact') && !$('#chModal #cxUndo') && $('#chModal').textContent.includes('36k / 200k'));
+  click($('#chModal #cxCompact')); await wait(120);
+  const compactCall = calls.filter(c => c.method === 'POST' && c.path === '/api/agent/compact').pop();
+  check('الضغط يُطلب للمحادثة', !!compactCall && compactCall.body.conversation === 'c1');
+  check('بعد الضغط: الملخّص وزر التراجع', !!$('#chModal #cxUndo') && $('#chModal .cxSummary').textContent === 'ملخّص ما سبق' && !$('#chModal #cxCompact'));
+  click($('#chModal #mClose'));
+  const divider = $('#chMsgs .cxDivider');
+  check('فاصل «ضُغط ما سبق» بعد آخر رسالة مضغوطة، والرسائل كلها باقية', !!divider && divider.previousElementSibling.dataset.id === 'm1' && $$('#chMsgs .chMsg').length >= 2 && !!meter.querySelector('.cxDot'));
+  click(divider && divider.querySelector('[data-act="undo"]')); await wait(120);
+  check('التراجع يزيل الفاصل', $$('#chMsgs .cxDivider').length === 0 && calls.some(c => c.path === '/api/agent/compact/undo') && meter.textContent.includes('~18%'));
+  const postsBefore = posts();
+  type('/compact'); click($('#chSend')); await wait(150);
+  check('أمر /compact يضغط ولا يرسل رسالة', posts() === postsBefore && inp.value === '' && $$('#chMsgs .cxDivider').length === 1);
 
   // النوافذ القائمة ما زالت تعمل داخل الهيكل الجديد
   click($('#chSettingsBtn')); await wait(80);

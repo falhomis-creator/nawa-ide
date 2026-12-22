@@ -188,6 +188,20 @@ class Shell(unittest.TestCase):
         html = self.html
         self.assertLess(html.index('src="/context-ui.js"'), html.index('src="/chat-ui.js"'))
 
+    def test_context_meter_and_compaction_contract(self):
+        """003 T5 — مؤشر السياق وزر الضغط والتراجع وفاصل «ضُغط ما سبق» وأمر ‎/compact‎."""
+        ctx, chat = self.ctx, self.chat
+        for needle in ("/api/agent/context?conversation=", "'/api/agent/compact'", "'/api/agent/compact/undo'", "meter.id = 'cxMeter'",
+                       "class=\"cxDivider\" role=\"separator\"", "c.after_message_id", "event, badges, command, painted",
+                       "ev.type === 'compaction_done'", "لم تُحذف أي رسالة", "inline-size:"):
+            self.assertIn(needle, ctx, needle)
+        self.assertIn("B.el('chWsSide').insertAdjacentElement('beforebegin', meter)", ctx)       # في السطر الهادئ تحت مربّع الإدخال
+        self.assertIn("if (EXT().some(x => x.command && x.command(text)))", chat)
+        send = chat[chat.index("async function send()"):chat.index("async function stop()")]
+        self.assertLess(send.index("x.command(text)"), send.index("ensureConv()"))           # الأمر لا ينشئ محادثة ولا يرسل
+        paint = chat[chat.index("function paintMessages()"):chat.index("async function paintHeader()")]
+        self.assertIn("notify('painted');", paint)
+
     def test_think_tags_switch_in_account_form(self):
         src = read("providers.js")
         self.assertIn('name="think_tags"', src)
