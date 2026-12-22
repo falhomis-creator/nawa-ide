@@ -5,15 +5,16 @@ Evolve `~/claude-hub` (running on WSL2 Ubuntu, port 4321) into **Nawa IDE**: a l
 
 ## Current Codebase Map (`~/claude-hub`)
 - `server.py` (~1,950 lines): HTTP server, handoff/runner endpoints, chat & archive routing.
-- `chat_module.py` (~2,600 lines): Chat engine, CLI/API execution, usage tracking, memory/context.
+- `chat_module.py` (~2,470 lines, cap 2,650): Chat engine, CLI/API execution, usage tracking, memory/context; delegates tool loops, modes and checkpoints to `agent/`.
 - `project_tools.py` (~930 lines): Workspace file/tool execution & permission guards.
 - `archive_module.py` (~1,610 lines) & `archive_export.py`: Claude archive SQLite DB (`data/archive.db`).
 - `bin/handoff_tool.py` (~5,750 lines): Autonomous handoff runner for external repos (e.g. sharwa-platform).
-- `providers/` (Phase 1): account registry, OpenAI-compatible & Gemini adapters, stdlib transport, router, routes.
+- `providers/` (Phase 1): account registry, OpenAI-compatible & Gemini adapters, stdlib transport, router, routes, `think_split.py` (`<think>` splitter).
+- `agent/` (Phase 2, spec 002): tool loops (`loop.py`, `anthropic_loop.py`), `executor.py`, `approvals.py`, `cli_gate.py`, `modes.py` (ask/plan/agent/debug), `checkpoints.py` (snapshot/diff/restore), `turn_context.py` (per-turn context hook), `speckit.py` + `speckit_run.py` (Spec-Kit discovery, parser, run/mark/verify), `routes.py` (`/api/agent/*`, `/api/speckit/*`, UI files). Dependency direction: `server.py → chat_module.py → agent/ → providers/`, and `agent/ → project_tools.py`; never the reverse.
 - `static/`: `index.html` (design tokens + Handoff/projects page), `chat.js` (three-column chat shell), `agent.js` (mode picker, checkpoints), `speckit.js` (Progress card), `archive.js`, `providers.js`.
 - `specs/`: Spec-Kit specs (`specs/README.md` is the index & roadmap).
-- `data/`: Runtime state (`accounts.json`, `accounts-state.json`, `secrets.json`, `cli-rate-limit.json`, `model-checks.json`, `archive.db`, `GLOBAL_MEMORY.md`).
-- `tests/`: Comprehensive suite (`test_chat.py`, `test_archive.py`, `test_server_v3/v4*`, `test_tool_v3/v4*`, `run_tests.sh`).
+- `data/`: Runtime state (`accounts.json`, `accounts-state.json`, `secrets.json`, `cli-rate-limit.json`, `model-checks.json`, `archive.db`, `GLOBAL_MEMORY.md`, `checkpoints/`).
+- `tests/`: Comprehensive offline suite (`test_chat.py`, `test_providers.py`, `test_archive.py`, `test_agent.py`, `test_think_split.py`, `test_speckit.py`, `test_ui.py`, `test_e2e.py`, `test_server_v3/v4*`, `test_tool_v3/v4*`, `run_tests.sh`; optional jsdom smoke `tests/ui/smoke.js`).
 
 ## Hard Rules (Non-Negotiable)
 1. **Zero Regressions:** Never break existing archive features, existing chat behavior, or `bin/handoff_tool.py` / v3-v4 server endpoints. Every change must pass `tests/run_tests.sh` (or targeted pytest/unittest suites) plus new tests for added code.

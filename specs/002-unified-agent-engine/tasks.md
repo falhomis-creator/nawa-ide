@@ -206,7 +206,7 @@
 
 **الهدف:** إثبات أن الركائز تعمل معاً من البداية للنهاية، وربط الطقوم الجديدة في البوابة الدائمة، وتوثيق الإغلاق.
 **المرجع:** `spec.md` §7 · كل الحراس G-01…G-14.
-**الملفات:** معدَّل `tests/test_speckit.py` · `tests/test_agent.py` · `tests/run_tests.sh` — جديد `specs/002-unified-agent-engine/SUMMARY.md` — معدَّل `specs/README.md` · `CLAUDE.md`.
+**الملفات:** جديد `tests/test_e2e.py` · `specs/002-unified-agent-engine/SUMMARY.md` — معدَّل `tests/test_speckit.py` (فصل عُدّة الجسر `BridgeBase` لتُعاد استعمالها) · `tests/run_tests.sh` · `specs/README.md` · `CLAUDE.md`.
 **معايير القبول:**
 - اختبار واحد من البداية للنهاية: مشروع مؤقت فيه `specs/` ← تشغيل مهمة ← موافقة ← نقطة ← تحقق ← تعليم ← استرجاع ← تراجع.
 - بلا الحقول الجديدة: كل مزوّد يتصرف كما قبل 002.
@@ -215,14 +215,15 @@
 
 **التحقق:**
 
-- `.venv/bin/python -W ignore -m unittest tests.test_agent tests.test_think_split tests.test_speckit tests.test_chat tests.test_providers tests.test_archive`
+- `.venv/bin/python -W ignore -m unittest tests.test_e2e`
+- `.venv/bin/python -W ignore -m unittest tests.test_agent tests.test_think_split tests.test_speckit tests.test_ui tests.test_e2e tests.test_chat tests.test_providers tests.test_archive`
 - `test "$(wc -l < chat_module.py)" -le 2650`
 - `bash tests/run_tests.sh`
 
-- [ ] T070 اختبار من البداية للنهاية على مزوّدين وهميين مختلفين: تشغيل مهمة ثم موافقة ثم نقطة ثم تحقق ثم تعليم ثم استرجاع ثم تراجع
-- [ ] T071 مصفوفة التراجع: بلا `agent_mode` ولا حقول جديدة، كل مزوّد يطابق سلوك ما قبل 002
-- [ ] T072 إضافة `test_agent` و `test_think_split` و `test_speckit` إلى سيناريو `s_nawa_python` في `tests/run_tests.sh`
-- [ ] T073 فحص الحدود آلياً: حجم `chat_module.py` و `server.py`، اتجاه الاستيرادات، وخلو الفرق من الأسرار وملفات `data/`
-- [ ] T074 كتابة `specs/002-unified-agent-engine/SUMMARY.md` (ما أُنجز، المسارات، الاختبارات، المؤجَّل)
-- [ ] T075 تحديث `specs/README.md` (الحالة والمرحَّل إلى 003) وخريطة الكود في `CLAUDE.md`
-- [ ] T076 البوابة النهائية كاملة وتعليم كل البنود، والتزام الإغلاق على الفرع
+- [x] T070 اختبار من البداية للنهاية على المزوّدين الوهميين الأربعة: تشغيل مهمة ثم موافقة ثم نقطة ثم تحقق ثم تعليم ثم استرجاع ثم تراجع، وفاصل `<think>` داخل دور بأدوات
+- [x] T071 مصفوفة التراجع: بلا `agent_mode` ولا حقول جديدة، كل مزوّد يطابق سلوك ما قبل 002
+- [x] T072 إضافة `test_agent` و `test_think_split` و `test_speckit` و `test_ui` و `test_e2e` إلى سيناريو `s_nawa_python` في `tests/run_tests.sh`
+- [x] T073 فحص الحدود آلياً: حجم `chat_module.py` و `server.py`، اتجاه الاستيرادات، وخلو الفرق من الأسرار وملفات `data/`
+- [x] T074 كتابة `specs/002-unified-agent-engine/SUMMARY.md` (ما أُنجز، المسارات، الاختبارات، المؤجَّل)
+- [x] T075 تحديث `specs/README.md` (الحالة والمرحَّل إلى 003) وخريطة الكود في `CLAUDE.md`
+- [x] T076 البوابة النهائية كاملة وتعليم كل البنود، والتزام الإغلاق على الفرع

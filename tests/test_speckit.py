@@ -590,8 +590,9 @@ VERIFY_TASKS = """# مهام للتحقق
 """
 
 
-class Bridge(ta.ChatBase):
-    """T050…T057 — على نسخة مؤقتة من fixture العربية، وبمسجِّل أوامر (لا أمر حقيقي يُنفَّذ)."""
+class BridgeBase(ta.ChatBase):
+    """عُدّة جسر التنفيذ: نسخة مؤقتة من fixture العربية، تطبيق بمسارات ‎agent/‎، ومسجِّل أوامر (لا أمر حقيقي يُنفَّذ).
+    بلا اختبارات: يرثها ‎Bridge‎ هنا واختبارات التكامل في ‎tests/test_e2e.py‎."""
     SPEC = "027-ai-actions-core"
     NEW = "api/ai_actions/guard.py"
     REPLY = "نُفّذ البند.\n\nSPECKIT-RESULT: done=T005 pending=T006 verify=skipped"
@@ -682,6 +683,10 @@ class Bridge(ta.ChatBase):
         os.environ["FAKE_CLAUDE_PERM"] = json.dumps([{"name": "Write", "input": {"file_path": str(self.root / inp["path"]), "content": content}}])
         self.addCleanup(os.environ.pop, "FAKE_CLAUDE_PERM", None)
         return {"provider": "cli", "model": "opus"}, None
+
+
+class Bridge(BridgeBase):
+    """T050…T057 — جسر التنفيذ: السياق، التشغيل، التعليم، التحقق."""
 
     # ── السياق ──────────────────────────────────────────────────────────────────────────────────────
     def test_context_preview(self):
