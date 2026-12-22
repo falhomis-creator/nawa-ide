@@ -541,6 +541,15 @@ s_v3_python() {
   assert_has "unittest summary" "$OUT" "OK"
   [[ $RC -eq 0 ]] || say "$OUT" | tail -30
 }
+s_nawa_python() {
+  begin nawa-providers-and-chat
+  local m
+  for m in test_providers test_chat; do
+    OUT="$(cd "$HERE/.." && .venv/bin/python -W ignore -m unittest "tests.$m" 2>&1)"; RC=$?
+    assert_eq "$m exit" "$RC" 0
+    [[ $RC -eq 0 ]] || say "$OUT" | tail -30
+  done
+}
 s_selftest() {
   begin tool-selftest
   OUT="$(python3 -I "$TOOL" selftest 2>&1)"; RC=$?
@@ -2404,7 +2413,8 @@ ALL=(s_selftest s_success s_limit s_code_error s_bad_status s_bad_status_repair_
      s_migration_removefield s_migration_runpython s_migration_sql_forbidden s_old_flag_forms s_branch_invariant s_no_hub
      s_all_cooling_resume_signal
      s_v3_python s_v3_server s_v3_pin_missing s_v3_pin_nvm_newest s_v3_state_reset s_v3_reset_keeps_interruption
-     s_v3_dry_run_prompts s_v3_guard_wait_then_complete s_v3_guard_review_side s_v3_guard_died s_v3_guard_stop_loop s_v3_guard_repeat)
+     s_v3_dry_run_prompts s_v3_guard_wait_then_complete s_v3_guard_review_side s_v3_guard_died s_v3_guard_stop_loop s_v3_guard_repeat
+     s_nawa_python)
 if [[ "${1:-}" == "--v4fix4" ]]; then ALL=("${V4FIX4[@]}"); elif [[ "${1:-}" == "--v4fix3" ]]; then ALL=("${V4FIX3[@]}"); elif [[ "${1:-}" == "--v4fix1" ]]; then ALL=("${V4FIX1[@]}"); elif [[ "${1:-}" == "--v4" ]]; then ALL=("${V4[@]}"); elif [[ "${1:-}" == "--v31" ]]; then ALL=("${V31[@]}"); elif [[ "${1:-}" == "--v32" ]]; then ALL=("${V32[@]}"); elif [[ "${1:-}" == "--probe" ]]; then ALL=("${PROBE[@]}"); elif [[ "${1:-}" == "--v32fix" ]]; then ALL=("${V32FIX[@]}"); elif [[ $# -gt 0 ]]; then ALL=("$@"); fi
 for s in "${ALL[@]}"; do "$s"; done
 say ""
