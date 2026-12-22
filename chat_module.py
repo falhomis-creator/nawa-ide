@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, modes, turn_context as tctx
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, mentions, modes, turn_context as tctx
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
@@ -90,6 +90,8 @@ DEFAULT_SETTINGS = {
     "checkpoints": True,              # نقطة استرجاع تلقائية قبل أول تعديل ملف في الدور (agent/checkpoints.py)
     "checkpoint_keep": 100,           # آخر كم نقطة تبقى لكل مجلد مشروع
     "speckit_context_budget": 24000,  # أقصى محارف سياق مهمة Spec-Kit المحقون في الدور (agent/speckit_run.py)
+    "mention_budget": 60000,          # أقصى محارف سياق الإشارات ‎@mentions‎ في الدور (agent/mentions.py)
+    "repomap_budget": 12000,          # أقصى محارف خريطة المستودع ‎@map‎ (agent/repomap.py)
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
 }
@@ -472,6 +474,7 @@ class Chat:
         self.cwd = self.data_dir / "chat-cwd"
         self.trash_dir = self.data_dir / "trash"
         self.checkpoints = checkpoints.Store(self.data_dir / "checkpoints", lambda: self.settings()["checkpoint_keep"])
+        self.mentions = mentions.Resolver(self)         # ‎@file‎ / ‎@folder‎ / ‎@git‎ / ‎@archive‎ / ‎@spec‎ / ‎@map‎ ⇒ سياق الدور
         self.claude_finder = claude_finder
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -537,9 +540,10 @@ class Chat:
                 raise ArchiveError("بيئة غير معروفة")
             if k == "agent_mode":
                 v = self._check_mode(v)
-            if k in ("checkpoint_keep", "speckit_context_budget"):
+            if k in ("checkpoint_keep", "speckit_context_budget", "mention_budget", "repomap_budget"):
+                lo, hi = {"checkpoint_keep": (1, 1000), "speckit_context_budget": (4000, 200000), **mentions.LIMITS}[k]
                 try:
-                    v = max(1, min(1000, int(v))) if k == "checkpoint_keep" else max(4000, min(200000, int(v)))
+                    v = max(lo, min(hi, int(v)))
                 except (TypeError, ValueError):
                     raise ArchiveError(f"{k}: رقم غير صالح")
             if k == "api_cmd_timeout":
@@ -1295,6 +1299,7 @@ class Chat:
             saved_ws = self._conv_workspace(con, uid) if con.execute("SELECT 1 FROM conversations WHERE uuid = ?", (uid,)).fetchone() else {}
         acc, model, effort, tools, ws = self._turn_opts(body, st, ws=self._workspace(body, st, saved_ws))
         provider = acc.provider
+        turn_context = self.mentions.attach(turn_context, body, ws, st)
         text = str(body.get("text") or "").strip()
         att_ids = [str(a) for a in body.get("attachment_ids") or []][:20]
         if not text and not att_ids:

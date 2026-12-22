@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 import project_tools as ptools
 
-from . import checkpoints, modes, repomap, speckit, speckit_run
+from . import checkpoints, mentions, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js"}        # المسار ⇒ الملف في static/
@@ -108,6 +108,16 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     async def repo_map(root: str = "", path: str = ".", budget: int = 0):
         st = chat.settings()
         return await run(lambda: repomap.DEFAULT.render(ws_tools(root), path, budget or st.get("repomap_budget") or repomap.BUDGET_DEFAULT))
+
+    # الإشارات: معاينة قبل الإرسال (أحجام وأخطاء بلا محتوى) واقتراحات الإكمال — الحل الفعلي داخل ‎Chat.start_turn‎
+    @router.post("/api/agent/mentions/resolve")
+    async def mentions_resolve(request: Request):
+        body = await body_of(request)
+        return await run(lambda: chat.mentions.preview(body, ws_tools(body.get("root")).root, chat.settings()))
+
+    @router.get("/api/agent/mentions/suggest")
+    async def mentions_suggest(kind: str = "file", q: str = "", root: str = "", limit: int = 20):
+        return {"items": await run(lambda: chat.mentions.suggest(kind, q, ws_tools(root).root, limit))}
 
     # ── Spec-Kit: قراءة فقط ─────────────────────────────────────────────────────────────────────────────
     @router.get("/api/speckit/roots")

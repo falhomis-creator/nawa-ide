@@ -1,6 +1,6 @@
 """خطّاف سياق الدور: نص يُلحق بسياق دور واحد لكل المزوّدين (CLI و Anthropic API و OpenAI-compat و Gemini)، مع وسوم تُحفظ في
 meta رسالة المستخدم ليُعاد بناء السياق نفسه في «إعادة المحاولة» و«الاستئناف». يُمرَّر داخلياً إلى ‎Chat.start_turn‎ فقط — ليس حقلاً
-في جسم HTTP العام. يستعمله جسر Spec-Kit (agent/speckit_run.py)، ويعيد 003 استعماله لـ ‎@mentions‎.
+في جسم HTTP العام. يستعمله جسر Spec-Kit (agent/speckit_run.py) ومحرك الإشارات ‎@mentions‎ (agent/mentions.py).
 
 الشكل: ‎{"text": نص السياق، "checkpoint": فرض نقطة الاسترجاع، "protect": مسارات لا يعدّلها النموذج في هذا الدور، ...وسوم}‎.
 الوسوم (مثل ‎"speckit": {...}‎) تظهر في حدث ‎start‎ وتُنسخ إلى meta الرد؛ ولكل وسم معالج اختياري عند نهاية الدور.
@@ -20,6 +20,13 @@ def on_finish(tag: str, fn: Callable) -> None:
 
 def make(text: str, checkpoint: bool = False, protect: Optional[list] = None, **tags) -> dict:
     return {"text": str(text or ""), "checkpoint": bool(checkpoint), "protect": list(protect or []), **tags}
+
+
+def merge(tc: Optional[dict], text: str, **tags) -> dict:
+    """يلحق نصاً ووسوماً بسياق دور قائم أو ينشئه: سياقان في دور واحد (مهمة Spec-Kit مع إشارات) يمران على الخطّاف نفسه."""
+    if not tc:
+        return make(text, **tags)
+    return {**tc, "text": (tc.get("text") or "") + ("\n\n" if tc.get("text") else "") + str(text or ""), **tags}
 
 
 def user_meta(tc: Optional[dict]) -> dict:
