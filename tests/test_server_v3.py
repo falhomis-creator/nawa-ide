@@ -5,6 +5,7 @@ CLAUDE_HUB_DATA is set by the test itself to a temporary folder before server.py
 data/accounts-state.json and data/signals are never touched. Projects point at temporary fake repos only."""
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -83,7 +84,9 @@ class TasksProgressEndpoint(unittest.TestCase):
     def test_endpoint_and_cache(self):
         d = server.project_tasks_progress("t3")
         self.assertTrue(d["available"], d)
-        self.assertEqual((d["items_done"], d["items_total"], d["task_number"], d["tasks_total"]), (8, 8, 8, 17))
+        with open(os.path.join(self.spec, "tasks.md"), encoding="utf-8") as fh:      # a copy of a live file: its task count grows
+            total = len(re.findall(r"^## المهمة \d+", fh.read(), re.M))
+        self.assertEqual((d["items_done"], d["items_total"], d["task_number"], d["tasks_total"]), (8, 8, 8, total))
         self.assertFalse(d["cached"])
         self.assertTrue(server.project_tasks_progress("t3")["cached"])
         t = os.path.join(self.spec, "tasks.md")

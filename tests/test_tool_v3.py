@@ -6,6 +6,7 @@ Everything happens in temporary folders. The real tasks.md is only COPIED (read-
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -136,10 +137,12 @@ class TasksProgress(unittest.TestCase):
     @unittest.skipUnless(os.path.isfile(REAL_TASKS), "real tasks.md not available")
     def test_task8_of_real_copy(self):
         shutil.copyfile(REAL_TASKS, os.path.join(self.specdir, "tasks.md"))
+        with open(REAL_TASKS, encoding="utf-8") as fh:       # a live file: tasks are appended to it over time
+            total = len(re.findall(r"^## المهمة \d+", fh.read(), re.M))
         self.handoff("# HANDOFF — 027-ai-actions-core · المهمة 8: المراجع المعتمة")
         d = self.run_tp()
         self.assertTrue(d["available"], d)
-        self.assertEqual((d["items_done"], d["items_total"], d["task_number"], d["tasks_total"]), (8, 8, 8, 17))
+        self.assertEqual((d["items_done"], d["items_total"], d["task_number"], d["tasks_total"]), (8, 8, 8, total))
         self.assertEqual([x["id"] for x in d["items"]], [f"T{n:03d}" for n in range(60, 68)])
         self.assertTrue(d["task_title"].startswith("المراجع المعتمة"), d["task_title"])
         self.assertTrue(all(len(x["text"]) <= 140 for x in d["items"]))

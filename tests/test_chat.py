@@ -1073,7 +1073,8 @@ class ChatToolsAndResume(unittest.TestCase):
         self.assertEqual(client.calls[1]["messages"][1]["content"][0]["signature"], "sig-1")
 
     def test_api_stop_partial_then_continue_merges_same_message(self):
-        client = self.use(lambda kw, n: text_round("الجزء الأول", hang="mid") if n == 1 else text_round(" والجزء الثاني."))
+        gate = threading.Event()                    # التكملة لا تصل قبل فحص حالة «streaming» (كان سباقاً على جهاز مشغول)
+        client = self.use(lambda kw, n: text_round("الجزء الأول", hang="mid") if n == 1 else gate.wait(10) and text_round(" والجزء الثاني."))
         uid = self.chat.create_conversation("")["uuid"]
         self.chat.start_turn(uid, {"text": "اشرح", "provider": "api", "model": "fable", "tools": False})
         self.wait_event(uid, lambda e: e["type"] == "delta")
@@ -1083,6 +1084,7 @@ class ChatToolsAndResume(unittest.TestCase):
         self.assertEqual(a["meta"]["usage"]["input_tokens"], 100)                            # استهلاك الجولة الموقوفة محسوب
         self.chat.continue_turn(uid, {})
         self.assertEqual(json.loads(self.rows(uid)[-1]["meta_json"])["status"], "streaming")
+        gate.set()
         j = wait_job(self.chat, uid)
         self.assertEqual(j.events[0]["mode"], "continue")
         sent = client.calls[1]["messages"]
