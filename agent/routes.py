@@ -6,18 +6,26 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import checkpoints, modes
+from . import checkpoints, modes, speckit
 
 
-def build_router(chat) -> APIRouter:
-    """chat: كائن المحادثة — تُقرأ منه الإعدادات ومخزن النقاط والأدوار الجارية."""
+def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
+    """chat: كائن المحادثة — تُقرأ منه الإعدادات ومخزن النقاط والأدوار الجارية.
+    list_projects(): المشاريع المسجلة ‎[{"id", "name", "path"}]‎ · loop_running(root): هل تعمل حلقة handoff على الجذر (قراءة فقط)."""
     router = APIRouter()
     store = chat.checkpoints
+
+    def sk_roots() -> list:
+        """الجذور المسموحة لـ Spec-Kit: المشاريع المسجلة ثم مجلدات المحادثة المحفوظة (لا مسار حر من العميل)."""
+        projects = [{"root": p.get("path"), "label": p.get("name") or p.get("id"), "source": "project"} for p in (list_projects() if list_projects else [])]
+        return projects + [{"root": f, "source": "folder"} for f in chat.folders()]
+
+    kit = speckit.SpecKit(sk_roots, loop_running or (lambda root: False))
 
     async def run(fn, *a, **kw):
         try:
             return await run_in_threadpool(lambda: fn(*a, **kw))
-        except checkpoints.CheckpointError as e:
+        except (checkpoints.CheckpointError, speckit.SpecKitError) as e:
             raise HTTPException(e.status, str(e))
 
     def busy(root: str) -> bool:
@@ -62,4 +70,22 @@ def build_router(chat) -> APIRouter:
     async def cp_delete(cid: str):
         return await run(store.delete, cid)
 
+    # ── Spec-Kit: قراءة فقط ─────────────────────────────────────────────────────────────────────────────
+    @router.get("/api/speckit/roots")
+    async def sk_list_roots():
+        return await run(kit.roots)
+
+    @router.get("/api/speckit/specs")
+    async def sk_specs(root: str = ""):
+        return await run(kit.specs, root)
+
+    @router.get("/api/speckit/spec")
+    async def sk_spec(root: str = "", spec: str = ""):
+        return await run(kit.spec, root, spec)
+
+    @router.get("/api/speckit/doc")
+    async def sk_doc(root: str = "", spec: str = "", name: str = "spec"):
+        return await run(kit.doc, root, spec, name)
+
+    router.speckit = kit
     return router

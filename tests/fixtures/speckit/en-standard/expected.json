@@ -1,0 +1,161 @@
+{
+ "spec": "001-photo-albums",
+ "dir": "specs/001-photo-albums",
+ "title": "Feature Specification: Photo Albums",
+ "tasks": [
+  {
+   "key": "phase-1",
+   "kind": "phase",
+   "number": 1,
+   "suffix": "",
+   "title": "Setup (Shared Infrastructure)",
+   "done": 3,
+   "total": 3,
+   "items": [
+    [
+     "T001",
+     true,
+     []
+    ],
+    [
+     "T002",
+     true,
+     []
+    ],
+    [
+     "T003",
+     true,
+     [
+      "P"
+     ]
+    ]
+   ],
+   "verify": [],
+   "files": []
+  },
+  {
+   "key": "phase-2",
+   "kind": "phase",
+   "number": 2,
+   "suffix": "",
+   "title": "Foundational (Blocking Prerequisites)",
+   "done": 1,
+   "total": 3,
+   "items": [
+    [
+     "T004",
+     true,
+     []
+    ],
+    [
+     "T005",
+     false,
+     [
+      "P"
+     ]
+    ],
+    [
+     "T006",
+     false,
+     [
+      "P"
+     ]
+    ]
+   ],
+   "verify": [
+    "npm test -- storage",
+    "npm run lint"
+   ],
+   "files": []
+  },
+  {
+   "key": "phase-3",
+   "kind": "phase",
+   "number": 3,
+   "suffix": "",
+   "title": "User Story 1 - Create albums (Priority: P1) 🎯 MVP",
+   "done": 0,
+   "total": 3,
+   "items": [
+    [
+     "T007",
+     false,
+     [
+      "P",
+      "US1"
+     ]
+    ],
+    [
+     "T008",
+     false,
+     [
+      "P",
+      "US1"
+     ]
+    ],
+    [
+     "T009",
+     false,
+     [
+      "US1"
+     ]
+    ]
+   ],
+   "verify": [],
+   "files": []
+  },
+  {
+   "key": "task-4",
+   "kind": "task",
+   "number": 4,
+   "suffix": "",
+   "title": "Drag and drop reordering",
+   "done": 0,
+   "total": 1,
+   "items": [
+    [
+     "T010",
+     false,
+     [
+      "US2"
+     ]
+    ]
+   ],
+   "verify": [
+    "npm test -- dnd"
+   ],
+   "files": [
+    "src/ui/dnd.js",
+    "tests/ui/test_dnd.js"
+   ]
+  },
+  {
+   "key": "phase-3.1",
+   "kind": "phase",
+   "number": 3,
+   "suffix": "1",
+   "title": "Polish",
+   "done": 0,
+   "total": 1,
+   "items": [
+    [
+     "T012",
+     false,
+     [
+      "P"
+     ]
+    ]
+   ],
+   "verify": [],
+   "files": []
+  }
+ ],
+ "progress": {
+  "done": 4,
+  "total": 11,
+  "tasks_done": 1,
+  "tasks_total": 5
+ },
+ "next": "phase-2",
+ "warnings": 0
+}

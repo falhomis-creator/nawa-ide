@@ -517,7 +517,8 @@ app.include_router(_archive_router)
 _chat_router = chat_module.build_router(_archive_router.archive, DATA_DIR, HUB_DIR, GLOBAL_MEMORY,
                                         claude_finder=lambda: claude_path(), registry=_registry)
 app.include_router(_chat_router)
-app.include_router(agent_routes.build_router(_chat_router.chat))
+app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=lambda: load_projects(),
+                                             loop_running=lambda root: bool(find_loop(Path(root))) or loop_lock_held(Path(root))))
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 
 

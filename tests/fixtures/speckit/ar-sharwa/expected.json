@@ -1,0 +1,195 @@
+{
+ "spec": "027-ai-actions-core",
+ "dir": "apps/sharwa-front/specs/027-ai-actions-core",
+ "title": "المواصفة 027: إجراءات المساعد الذكي",
+ "tasks": [
+  {
+   "key": "1",
+   "kind": "task",
+   "number": 1,
+   "suffix": "",
+   "title": "الأساس والتحقق (INFRA) — بلا كود إنتاجي",
+   "done": 3,
+   "total": 3,
+   "items": [
+    [
+     "T001",
+     true,
+     [
+      "INFRA"
+     ]
+    ],
+    [
+     "T002",
+     true,
+     [
+      "INFRA"
+     ]
+    ],
+    [
+     "T003",
+     true,
+     [
+      "US1"
+     ]
+    ]
+   ],
+   "verify": [
+    "python manage.py test ai_actions.tests.test_models",
+    "python manage.py makemigrations --check"
+   ],
+   "files": [
+    "api/ai_actions/models.py",
+    "api/ai_actions/tests/test_models.py",
+    "baseline/README.md"
+   ]
+  },
+  {
+   "key": "2",
+   "kind": "task",
+   "number": 2,
+   "suffix": "",
+   "title": "المنفّذ والحراس (US1، US3) ⚠️ خط أحمر مالي",
+   "done": 2,
+   "total": 4,
+   "items": [
+    [
+     "T004",
+     true,
+     [
+      "US1"
+     ]
+    ],
+    [
+     "T005",
+     false,
+     [
+      "US3"
+     ]
+    ],
+    [
+     "T006",
+     false,
+     [
+      "US1",
+      "P"
+     ]
+    ],
+    [
+     "T007",
+     true,
+     []
+    ]
+   ],
+   "verify": [
+    "python manage.py test ai_actions.tests.test_executor"
+   ],
+   "files": []
+  },
+  {
+   "key": "16",
+   "kind": "task",
+   "number": 16,
+   "suffix": "",
+   "title": "بوابة الخطوط الحمراء (US3)",
+   "done": 0,
+   "total": 2,
+   "items": [
+    [
+     "T160",
+     false,
+     [
+      "US3"
+     ]
+    ],
+    [
+     null,
+     false,
+     []
+    ]
+   ],
+   "verify": [],
+   "files": []
+  },
+  {
+   "key": "16-ب",
+   "kind": "task",
+   "number": 16,
+   "suffix": "ب",
+   "title": "رفض ثابت حتمي لطلبات الخطوط الحمراء (US3, US4) — بلا هجرة",
+   "done": 1,
+   "total": 2,
+   "items": [
+    [
+     "T161",
+     false,
+     [
+      "US3"
+     ]
+    ],
+    [
+     "T162",
+     true,
+     [
+      "US4"
+     ]
+    ]
+   ],
+   "verify": [],
+   "files": []
+  },
+  {
+   "key": "17",
+   "kind": "task",
+   "number": 17,
+   "suffix": "",
+   "title": "الإغلاق والتوثيق",
+   "done": 0,
+   "total": 1,
+   "items": [
+    [
+     "T170",
+     false,
+     [
+      "INFRA"
+     ]
+    ]
+   ],
+   "verify": [
+    "bash tools/gate.sh 027"
+   ],
+   "files": []
+  },
+  {
+   "key": null,
+   "kind": "section",
+   "number": null,
+   "suffix": "",
+   "title": "قائمة ما بعد النشر (بيد المالك)",
+   "done": 1,
+   "total": 2,
+   "items": [
+    [
+     null,
+     false,
+     []
+    ],
+    [
+     null,
+     true,
+     []
+    ]
+   ],
+   "verify": [],
+   "files": []
+  }
+ ],
+ "progress": {
+  "done": 7,
+  "total": 14,
+  "tasks_done": 1,
+  "tasks_total": 5
+ },
+ "next": "2",
+ "warnings": 0
+}
