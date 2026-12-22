@@ -1,4 +1,4 @@
-"""محرك الوكيل (Unified Agent Engine) — المواصفة specs/002-unified-agent-engine.
+"""محرك الوكيل (Unified Agent Engine) — المواصفتان specs/002-unified-agent-engine و specs/003-context-mcp-compaction.
 
     approvals.py        بوابة موافقة المالك (انتظار القرار وحسمه)
     executor.py         تنفيذ أدوات المشروع لمزوّدي HTTP عبر ProjectTools، وتنسيق أدوات الكتابة والأوامر
@@ -10,6 +10,7 @@
     turn_context.py     خطّاف سياق الدور: نص يُلحق بدور واحد لكل المزوّدين، ووسوم تُحفظ مع الرسالة
     speckit.py          Spec-Kit قراءة فقط: اكتشاف ‎specs/‎ ومحلّل ‎tasks.md‎ (عربي وإنجليزي) وقراءة الوثائق
     speckit_run.py      جسر تنفيذ Spec-Kit: تركيب السياق، تشغيل مهمة، سطر النتيجة، تعليم البنود، التحقق
+    repomap.py          خريطة المستودع الخفيفة: فهرس ملفات ورموز (ast وتعابير نمطية) بكاش ‎mtime‎ وإخراج بميزانية
     routes.py           مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎
 
 اتجاه الاعتماد: agent ← project_tools و providers. لا تستورد هذه الحزمة chat_module ولا server؛ ما تحتاجه منهما يصلها وسيطاً

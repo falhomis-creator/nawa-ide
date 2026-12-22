@@ -1,4 +1,4 @@
-"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ وملفا الواجهة ‎/agent-ui.js‎ و ‎/speckit-ui.js‎ — رفيعة: كل المنطق في وحدات الحزمة.
+"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ وملفات الواجهة (‎/agent-ui.js‎ و ‎/speckit-ui.js‎) — رفيعة: كل المنطق في وحدات الحزمة.
 تُركَّب في server.py بنداء واحد."""
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import checkpoints, modes, speckit, speckit_run
+import project_tools as ptools
+
+from . import checkpoints, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js"}        # المسار ⇒ الملف في static/
@@ -43,6 +45,15 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
             return await run_in_threadpool(lambda: fn(*a, **kw))
         except (checkpoints.CheckpointError, speckit.SpecKitError) as e:
             raise HTTPException(e.status, getattr(e, "detail", None) or str(e))
+        except ptools.ToolError as e:
+            raise HTTPException(400, str(e))
+
+    def ws_tools(root: str):
+        """‎ProjectTools‎ لجذر من قائمة المجلدات المحفوظة (الافتراضي إن لم يُذكر) — لا مسار حر من العميل."""
+        root = str(root or "").strip() or chat.settings()["api_tools_root"]
+        if root not in chat.folders():
+            raise HTTPException(409, f"المجلد ليس في قائمة المجلدات المحفوظة: {root} — أضفه أولاً")
+        return ptools.ProjectTools(root)
 
     def busy(root: str) -> bool:
         """توليد جارٍ يعمل على المجلد نفسه (قد يعدّل ملفاته الآن)."""
@@ -91,6 +102,12 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     @router.delete("/api/agent/checkpoints/{cid}")
     async def cp_delete(cid: str):
         return await run(store.delete, cid)
+
+    # ── السياق (003): خريطة المستودع ─────────────────────────────────────────────────────────────────────
+    @router.get("/api/agent/repomap")
+    async def repo_map(root: str = "", path: str = ".", budget: int = 0):
+        st = chat.settings()
+        return await run(lambda: repomap.DEFAULT.render(ws_tools(root), path, budget or st.get("repomap_budget") or repomap.BUDGET_DEFAULT))
 
     # ── Spec-Kit: قراءة فقط ─────────────────────────────────────────────────────────────────────────────
     @router.get("/api/speckit/roots")
