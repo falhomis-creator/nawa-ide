@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import checkpoints, modes
+from . import checkpoints, modes, turn_context
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 from .modes import EDIT_TOOLS, EXEC_ALLOWED
 
@@ -42,6 +42,9 @@ def build_plan(job, name: str, inp: dict) -> tuple:
             real, rel = tools.resolve_write(path)
         except ptools.ToolError as e:
             return None, f"{e} (رفضه Claude Hub)"
+        protected = turn_context.blocked(job, rel)
+        if protected:
+            return None, protected
         plan = {"name": name, "target": rel, "escalate": None, "info": "", "diff": None}
         try:
             old = tools._read_text(real, rel, ptools.EDIT_MAX_BYTES) if os.path.isfile(real) else None

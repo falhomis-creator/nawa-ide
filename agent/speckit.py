@@ -302,16 +302,16 @@ class SpecKit:
         parts = s.split("/") if s else []
         if raw.startswith("/") or re.match(r"^[A-Za-z]:", raw) or not parts or any(p in ("", ".", "..") or p.startswith(".") for p in parts) or not SPEC_ID_RE.match(parts[-1]) or "\x00" in s:
             raise SpecKitError("اسم المواصفة غير صالح")
-        conts = self.containers(r["real"])
         if len(parts) == 1:
+            conts = self.containers(r["real"])
             hits = [f"{c}/{s}" for c in conts if os.path.isdir(os.path.join(r["real"], c, s))]
             if len(hits) > 1:
                 raise SpecKitError(f"المواصفة «{s}» موجودة في أكثر من مجلد specs؛ اذكر مسارها ({'، '.join(hits)})", 409)
             if not hits:
                 raise SpecKitError(f"المواصفة غير موجودة: {s}", 404)
             s = hits[0]
-        elif "/".join(parts[:-1]) not in conts:
-            raise SpecKitError(f"المواصفة غير موجودة: {s}", 404)
+        elif parts[-2] != "specs" or len(parts) - 2 > MAX_DEPTH or any(p.lower() in SKIP_DIRS for p in parts[:-2]):
+            raise SpecKitError(f"المواصفة غير موجودة: {s}", 404)        # المسار الكامل: شروط الاكتشاف نفسها بلا مسح للمجلدات
         try:
             self._tools(r).resolve(s, "dir")
         except ptools.ToolError:

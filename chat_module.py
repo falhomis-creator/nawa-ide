@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import archive_module as am
 import project_tools as ptools
 from archive_module import ArchiveError, add_memory_revision, normalize, now_iso, safe_filename
-from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, modes
+from agent import anthropic_loop, approvals, checkpoints, cli_gate, executor, loop, modes, turn_context as tctx
 from agent.anthropic_loop import FALLBACK_BETA, FALLBACK_MODELS   # noqa: F401 — تستعملهما الاختبارات من هنا
 from agent.anthropic_loop import _canon, add_usage as _add_usage, prefix_hash, prefix_head, strip_thinking
 from agent.approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_S   # noqa: F401 — المهلة تُقرأ من هنا وقت النداء (الاختبارات تقصّرها)
@@ -89,6 +89,7 @@ DEFAULT_SETTINGS = {
     "agent_mode": "",                 # وضع الوكيل الافتراضي للمحادثات الجديدة: ask | plan | agent | debug، أو فارغ = بلا وضع
     "checkpoints": True,              # نقطة استرجاع تلقائية قبل أول تعديل ملف في الدور (agent/checkpoints.py)
     "checkpoint_keep": 100,           # آخر كم نقطة تبقى لكل مجلد مشروع
+    "speckit_context_budget": 24000,  # أقصى محارف سياق مهمة Spec-Kit المحقون في الدور (agent/speckit_run.py)
     "api_folders": ["C:\\sharwa-platform"],   # المجلدات المحفوظة في منتقي المجلد (api_tools_root يُضاف إليها دائماً)
     "api_cmd_timeout": 60,            # مهلة run_command الافتراضية بالثواني (أقصاها 300)
 }
@@ -369,6 +370,7 @@ class Job:
         self.perm = "off"               # مستوى صلاحية أدوات API: off | read | ask | auto
         self.agent_mode = ""            # وضع الوكيل (agent/modes.py): ask | plan | agent | debug، أو فارغ = بلا وضع
         self.checkpoint = None          # مسجّل نقطة الاسترجاع لهذا الدور (agent/checkpoints.py) أو None إن عُطّلت
+        self.turn_context = None        # سياق هذا الدور وحده (agent/turn_context.py): نص ملحق + وسوم، أو None
         self.env = "wsl"                # بيئة run_command
         self.approvals: dict = {}       # approval_id ⇒ {"event", "decision"} (Ask: انتظار المالك)
         self.cli_cwd: Optional[str] = None      # مجلد عمل عملية claude
@@ -535,11 +537,11 @@ class Chat:
                 raise ArchiveError("بيئة غير معروفة")
             if k == "agent_mode":
                 v = self._check_mode(v)
-            if k == "checkpoint_keep":
+            if k in ("checkpoint_keep", "speckit_context_budget"):
                 try:
-                    v = max(1, min(1000, int(v)))
+                    v = max(1, min(1000, int(v))) if k == "checkpoint_keep" else max(4000, min(200000, int(v)))
                 except (TypeError, ValueError):
-                    raise ArchiveError("checkpoint_keep: رقم غير صالح")
+                    raise ArchiveError(f"{k}: رقم غير صالح")
             if k == "api_cmd_timeout":
                 try:
                     v = max(1, min(ptools.CMD_TIMEOUT_MAX, int(v)))
@@ -1285,7 +1287,8 @@ class Chat:
         for c in [c for c, j in self.jobs.items() if j.done and time.time() - (j.finished_at or 0) > 600]:
             self.jobs.pop(c, None)
 
-    def start_turn(self, uid: str, body: dict) -> Job:
+    def start_turn(self, uid: str, body: dict, turn_context: Optional[dict] = None) -> Job:
+        """turn_context: وسيط داخلي (agent/turn_context.py) — لا يُقرأ من جسم HTTP."""
         self._cleanup_interrupted()
         st = self.settings()
         with self.arc.db() as con:
@@ -1316,10 +1319,10 @@ class Chat:
                 content += [{"type": "image" if a["kind"] == "image" else "document", "title": a["filename"], "attachment_id": a["id"]}
                             for a in atts]
                 ftext = text + (("\n\n📎 " + "، ".join(a["filename"] for a in atts)) if atts else "")
-                umeta = {"origin": "hub", "provider": provider}
+                umeta = {"origin": "hub", "provider": provider, **tctx.user_meta(turn_context)}
                 con.execute("INSERT INTO messages (id, conversation_uuid, sender, text, created_at, seq, content_json, meta_json) "
                             "VALUES (?, ?, 'human', ?, ?, ?, ?, ?)",
-                            (user_mid, uid, ftext, now, seq, json.dumps(content, ensure_ascii=False), json.dumps(umeta)))
+                            (user_mid, uid, ftext, now, seq, json.dumps(content, ensure_ascii=False), json.dumps(umeta, ensure_ascii=False)))
                 index_text = ftext + "".join("\n\n" + (a["content_text"] or "") for a in atts if a["kind"] == "text")
                 con.execute("INSERT INTO messages_fts (text, message_id, conversation_uuid) VALUES (?, ?, ?)",
                             (normalize(index_text), user_mid, uid))
@@ -1332,10 +1335,10 @@ class Chat:
                 self._save_ws(con, uid, ws)
                 rows = self._history_rows(con, uid, seq)
             job = Job(uid, provider, model, effort, user_mid, asst_mid, seq + 1)
-            job.account, job.account_label = acc.ref, acc.label
+            job.account, job.account_label, job.turn_context = acc.ref, acc.label, turn_context
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": user_mid, "assistant_message_id": asst_mid,
-                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "name": name, "tools": tools, "mode": "new", **_ws_ev(ws)})
+                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "name": name, "tools": tools, "mode": "new", **_ws_ev(ws), **tctx.tags(turn_context)})
         return self._launch(job, conv, ctx, rows, self.model_content(text, atts), tools, st, ws)
 
     @staticmethod
@@ -1352,7 +1355,8 @@ class Chat:
     def _launch(self, job: Job, conv, ctx: dict, rows: list, user_content: list, tools: bool, st: dict,
                 ws: Optional[dict] = None) -> Job:
         job.tools, job.agent_mode = tools, (ws or {}).get("agent_mode", "")
-        job.checkpoint = checkpoints.Recorder(self.checkpoints, job) if st["checkpoints"] else None
+        ctx, forced = tctx.apply(ctx, job.turn_context), bool((job.turn_context or {}).get("checkpoint"))
+        job.checkpoint = checkpoints.Recorder(self.checkpoints, job) if st["checkpoints"] or forced else None
         if job.provider == "cli":
             ws = ws or {"permission": "read" if tools else "off", "env": "wsl", "root": st["api_tools_root"]}
             job.perm = ws["permission"] if tools else "off"
@@ -1407,11 +1411,11 @@ class Chat:
             urow, rows = hist[-1], hist[:-1]
             job = Job(uid, provider, model, effort, u["id"], asst_mid, a["seq"])
             job.mode, job.cli_new = "retry", True
-            job.account, job.account_label = acc.ref, acc.label
+            job.account, job.account_label, job.turn_context = acc.ref, acc.label, tctx.saved(u)
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": u["id"], "assistant_message_id": asst_mid,
                   "replaces": a["id"], "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "tools": tools, "mode": "retry",
-                  **_ws_ev(ws)})
+                  **_ws_ev(ws), **tctx.tags(job.turn_context)})
         return self._launch(job, conv, ctx, rows, self.model_content(self._user_text(urow), urow["atts"]), tools, st, ws)
 
     # ── الاستئناف: إكمال الرد الجزئي نفسه من نقطة توقفه ──────────────────────────────────────────────
@@ -1454,7 +1458,7 @@ class Chat:
             job.mode = "continue"
             job.prev_blocks = json.loads(a.get("content_json") or "[]")
             job.prev_meta = meta
-            job.account, job.account_label = acc.ref, acc.label
+            job.account, job.account_label, job.turn_context = acc.ref, acc.label, tctx.saved(u)
             hidden = [{"type": "text", "text": CONTINUE_PROMPT.format(tail=partial[-600:])}]
             if provider != "cli":
                 job.api_tail = [{"role": "assistant", "content": [{"type": "text", "text": partial}]},
@@ -1468,7 +1472,7 @@ class Chat:
                 user_content = hidden
             self.jobs[uid] = job
         job.emit({"type": "start", "conversation": uid, "user_message_id": u["id"], "assistant_message_id": a["id"],
-                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "tools": tools, "mode": "continue", **_ws_ev(ws)})
+                  "provider": provider, "account": acc.ref, "account_label": acc.label, "model": model, "effort": effort, "tools": tools, "mode": "continue", **_ws_ev(ws), **tctx.tags(job.turn_context)})
         return self._launch(job, conv, ctx, rows, user_content, tools, st, ws)
 
     def _guard(self, job: Job, target, args) -> None:
@@ -1925,6 +1929,7 @@ class Chat:
             meta.update(tools_root=job.tools_root, permission=job.perm, env="wsl", cwd=job.cli_cwd)
         if job.agent_mode:
             meta["agent_mode"] = job.agent_mode
+        tctx.finish(job.turn_context, text, meta)
         cp = (job.prev_meta or {}).get("checkpoint") or checkpoints.finalize(job)       # الاستئناف يبقي نقطة الرد الأولى (استرجاعها يشمل ما بعدها)
         if cp:
             meta["checkpoint"] = cp

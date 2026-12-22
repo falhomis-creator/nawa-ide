@@ -155,6 +155,15 @@ class Store:
         self.prune(ws)
         return cp
 
+    def manual(self, tools, paths: list, info: Optional[dict] = None) -> dict:
+        """نقطة يدوية قبل كتابة خارج دور محادثة (مثل تعليم بنود Spec-Kit): حالة الملفات المحددة الآن. اللقطة تسبق الإنشاء،
+        فتعذّرها يرفع الخطأ بلا نقطة فارغة. المنادي يكتب ثم يختمها بـ ‎seal‎."""
+        files = [self.snapshot(tools.root, tools, p, CLI_MAX_BYTES) for p in paths]
+        cp = self.create(tools.root, "manual", info)
+        cp["files"] = files
+        self.save(cp)
+        return cp
+
     def load(self, cid: str) -> dict:
         if not ID_RE.match(str(cid or "")):
             raise CheckpointError("معرّف نقطة غير صالح")

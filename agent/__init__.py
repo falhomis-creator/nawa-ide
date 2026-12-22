@@ -7,7 +7,10 @@
     cli_gate.py         حارس Claude CLI (طلبات الإذن عبر stdio)
     modes.py            أوضاع الوكيل ask / plan / agent / debug: الأدوات والصلاحية الفعلية والتعليمة وأعلام CLI
     checkpoints.py      نقاط الاسترجاع: لقطة قبل أول تعديل، فرق، استرجاع قابل للتراجع
-    routes.py           مسارات ‎/api/agent/*‎
+    turn_context.py     خطّاف سياق الدور: نص يُلحق بدور واحد لكل المزوّدين، ووسوم تُحفظ مع الرسالة
+    speckit.py          Spec-Kit قراءة فقط: اكتشاف ‎specs/‎ ومحلّل ‎tasks.md‎ (عربي وإنجليزي) وقراءة الوثائق
+    speckit_run.py      جسر تنفيذ Spec-Kit: تركيب السياق، تشغيل مهمة، سطر النتيجة، تعليم البنود، التحقق
+    routes.py           مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎
 
 اتجاه الاعتماد: agent ← project_tools و providers. لا تستورد هذه الحزمة chat_module ولا server؛ ما تحتاجه منهما يصلها وسيطاً
 (كائن الدور Job بواجهته، دوال، إعدادات). و providers/ لا تستورد agent/.

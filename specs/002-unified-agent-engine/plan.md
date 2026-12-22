@@ -31,6 +31,7 @@
 | `providers/think_split.py` | آلة حالة خالصة لفصل `<think>` | جديد | 4 |
 | `agent/speckit.py` | الاكتشاف، محلّل `tasks.md`، قراءة الوثائق، التقدّم | جديد | 5 |
 | `agent/speckit_run.py` | تركيب السياق، بدء الدور، سطر النتيجة، التعليم، التحقق | جديد | 6 |
+| `agent/turn_context.py` | خطّاف سياق الدور: نص ملحق لكل المزوّدين، وسوم في `meta` وحدث `start`، ومسارات محمية في الدور | جديد | 6 |
 | `agent/routes.py` | `/api/agent/*` و `/api/speckit/*` و `/agent-ui.js` و `/speckit-ui.js` | جديد | 2، 3، 5، 6، 7 |
 
 ### أثر الحجم المتوقع على `chat_module.py`
@@ -103,7 +104,7 @@ data/checkpoints/                       # gitignored مع data/
 - الاحتفاظ: عند إنشاء نقطة تُحذف الأقدم بعد الحد، ثم blobs التي لم يعد يشير إليها manifest.
 - **في `meta_json` للرد:** `"agent_mode": "agent"` و `"checkpoint": {"id": "...", "files": 2, "commands": 1}`.
 - **في `workspace_json`:** `{"root", "env", "permission", "agent_mode"}`.
-- **في `meta_json` لرسالة المستخدم (أدوار Spec-Kit):** `"turn_context": "..."` و `"speckit": {"root", "spec", "task", "items"}`؛ وفي رد المساعد `"speckit": {..., "result": {"done": [...], "pending": [...], "verify": "pass"}}`.
+- **في `meta_json` لرسالة المستخدم (أدوار Spec-Kit):** `"turn_context": {"text": "...", "checkpoint": true, "protect": ["<tasks.md>", "HANDOFF.md", ".claude/"], "speckit": {"root", "spec", "task", "task_line", "title", "items", "task_items", "tasks_path", "tasks_sha", "truncated"}}` — منه يُعاد بناء السياق في إعادة المحاولة والاستئناف؛ وفي رد المساعد `"speckit": {..., "result": {"done": [...], "pending": [...], "verify": "pass" | "fail" | "skipped" | null, "unknown": [...], "line": "..."}}` (`result` = `null` إن لم يكتب النموذج سطر `SPECKIT-RESULT`).
 
 ## 5. عقد REST
 
@@ -138,12 +139,12 @@ data/checkpoints/                       # gitignored مع data/
 | `GET /api/speckit/specs?root=` | مواصفات الجذر | `{root, containers, specs: [{id, title, dir, files: {spec, plan, tasks}, progress: {done, total, tasks_done, tasks_total}, next}]}` |
 | `GET /api/speckit/spec?root=&spec=` | تحليل كامل | `{id, dir, sha, tasks: [{key, number, suffix, title, kind, line, done, total, verify, files, items: [{id, text, done, line, markers}]}], warnings}` |
 | `GET /api/speckit/doc?root=&spec=&name=` | `name` = `spec` \| `plan` \| `tasks` | `{name, path, text, sha, mtime, truncated}` |
-| `POST /api/speckit/context` | معاينة السياق. الجسم `{root, spec, task, items?}` | `{text, chars, truncated, verify}` |
-| `POST /api/speckit/run` | الجسم `{root, spec, task, items?, conversation?, account?, model?, effort?, permission?}` | `{conversation_uuid, user_message_id, assistant_message_id}` — الصفحة تتابع البث من `/live` القائم |
-| `POST /api/speckit/mark` | الجسم `{root, spec, items: [{id \| line, done}], expect_sha}` | `{progress, sha, checkpoint_id}` |
-| `POST /api/speckit/verify` | الجسم `{root, spec, task, index, confirm?}` | `{command, ok, exit_code, output, duration_ms, clipped}` أو 409 `{needs_confirm, reason}` |
+| `POST /api/speckit/context` | معاينة السياق بلا بدء دور. الجسم `{root, spec, task, items?}` (`items` الافتراضي: بنود المهمة غير المنجزة) | `{text, chars, truncated, cuts, verify, budget, task: {key, title, line}, items}` |
+| `POST /api/speckit/run` | الجسم `{root, spec, task, items?, conversation?, project?, provider?, account?, model?, effort?, env?, permission?}` — `permission` = `ask` (الافتراضي) أو `auto`؛ الوضع `agent` دائماً | `{conversation_uuid, user_message_id, assistant_message_id, speckit}` — الصفحة تتابع البث من `/live` القائم |
+| `POST /api/speckit/mark` | الجسم `{root, spec, items: [{id \| line, done}], expect_sha}` — معرّف مكرر يُحدَّد بسطره | `{progress, next, sha, checkpoint_id, changed: [{ref, line, done}]}` (`checkpoint_id` = `null` إن لم يتغير شيء) |
+| `POST /api/speckit/verify` | الجسم `{root, spec, task, index, confirm?, command?, env?}` — `command` يُقارَن بما في الملف ولا يُنفَّذ | `{command, ok, exit_code, output, info, duration_ms, clipped, task, index}` أو 409 `{needs_confirm, reason, command}` |
 
-رموز الخطأ: 400 مدخل غير صالح · 404 جذر أو مواصفة أو مهمة غير موجودة · 409 حلقة handoff جارية، توليد جارٍ، `expect_sha` قديم، أو تأكيد مطلوب.
+رموز الخطأ: 400 مدخل غير صالح · 403 أمر تحقق محظور · 404 جذر أو مواصفة أو مهمة أو بند غير موجود · 409 حلقة handoff جارية، توليد جارٍ، `expect_sha` قديم، رأس أو معرّف مكرر، مجلد ليس في المحفوظات، أو تأكيد مطلوب.
 
 ## 6. عقد SSE (أحداث `Job`)
 

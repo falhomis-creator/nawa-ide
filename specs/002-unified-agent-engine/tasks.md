@@ -166,14 +166,14 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_providers tests.test_archive`
 - `bash tests/run_tests.sh`
 
-- [ ] T050 خطّاف `turn_context` في `start_turn`: يُلحق بسياق الدور لكل المزوّدين ويُحفظ في `meta` رسالة المستخدم لإعادة المحاولة والاستئناف
-- [ ] T051 تركيب السياق في `agent/speckit_run.py` (هوية، حراس، خلاصة، شريحة الخطة، قسم المهمة) ضمن ميزانية واقتطاع معلَّم، ومسار `POST /api/speckit/context`
-- [ ] T052 مسار `POST /api/speckit/run`: الفحوص، إنشاء أو استعمال المحادثة، دور بوضع `agent`، وفرض نقطة الاسترجاع
-- [ ] T053 تحليل سطر `SPECKIT-RESULT` من رد النموذج وحفظه في `meta.speckit.result`
-- [ ] T054 مسار `POST /api/speckit/mark`: تعديل دقيق للسطر يحفظ نهايات الأسطر، مع `expect_sha` ونقطة يدوية قبله
-- [ ] T055 مسار `POST /api/speckit/verify`: الأمر من الملف فقط، `classify_command` (رفض أو تأكيد)، وتنفيذ بمهلة عبر `ProjectTools.run_command`
-- [ ] T056 حماية handoff: رفض التشغيل والتعليم والتحقق أثناء حلقة جارية، ولا كتابة على `HANDOFF.md` أو `.claude/` في أي مسار
-- [ ] T057 اختبارات الجسر على المزوّدين الوهميين الأربعة بمسجِّل أوامر، ثم بوابة التحقق كاملة
+- [x] T050 خطّاف `turn_context` في `start_turn`: يُلحق بسياق الدور لكل المزوّدين ويُحفظ في `meta` رسالة المستخدم لإعادة المحاولة والاستئناف
+- [x] T051 تركيب السياق في `agent/speckit_run.py` (هوية، حراس، خلاصة، شريحة الخطة، قسم المهمة) ضمن ميزانية واقتطاع معلَّم، ومسار `POST /api/speckit/context`
+- [x] T052 مسار `POST /api/speckit/run`: الفحوص، إنشاء أو استعمال المحادثة، دور بوضع `agent`، وفرض نقطة الاسترجاع
+- [x] T053 تحليل سطر `SPECKIT-RESULT` من رد النموذج وحفظه في `meta.speckit.result`
+- [x] T054 مسار `POST /api/speckit/mark`: تعديل دقيق للسطر يحفظ نهايات الأسطر، مع `expect_sha` ونقطة يدوية قبله
+- [x] T055 مسار `POST /api/speckit/verify`: الأمر من الملف فقط، `classify_command` (رفض أو تأكيد)، وتنفيذ بمهلة عبر `ProjectTools.run_command`
+- [x] T056 حماية handoff: رفض التشغيل والتعليم والتحقق أثناء حلقة جارية، ولا كتابة على `HANDOFF.md` أو `.claude/` في أي مسار
+- [x] T057 اختبارات الجسر على المزوّدين الوهميين الأربعة بمسجِّل أوامر، ثم بوابة التحقق كاملة
 
 ## المهمة 7 — الواجهة: الأوضاع والنقاط ولوحة Spec-Kit
 

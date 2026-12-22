@@ -7,7 +7,7 @@ from typing import Optional
 
 import project_tools as ptools
 
-from . import checkpoints, modes
+from . import checkpoints, modes, turn_context
 from .approvals import APPROVAL_REJECTED, APPROVAL_TIMEOUT_MSG, await_approval
 
 TOOLS_NOTE = ("لديك أدوات قراءة فقط لمشروع المالك المحلي (الجذر: {root}): read_file و list_dir و grep_search و git_readonly. "
@@ -96,6 +96,9 @@ def run_write_tool(job, tools, b: dict, timeout: float) -> tuple:
     except OSError as e:
         return end(f"خطأ في الملف: {e.strerror or e}", True, e.strerror or str(e))
     summary.update(ptools.plan_summary(plan))
+    protected = turn_context.blocked(job, plan.get("rel"))
+    if protected:                              # ملف يحميه سياق الدور (مثل tasks.md في دور Spec-Kit): لا بطاقة ولا كتابة
+        return end(protected, True, "محمي في هذا الدور")
     if job.perm == "ask" or plan.get("escalate") or modes.edit_needs_approval(job.agent_mode, name):
         decision = await_approval(job, tid, plan, timeout)
         summary["approval"] = decision

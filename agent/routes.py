@@ -1,4 +1,4 @@
-"""مسارات ‎/api/agent/*‎ — رفيعة: كل المنطق في وحدات الحزمة. تُركَّب في server.py بسطر واحد."""
+"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ — رفيعة: كل المنطق في وحدات الحزمة. تُركَّب في server.py بنداء واحد."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import checkpoints, modes, speckit
+from . import checkpoints, modes, speckit, speckit_run
 
 
 def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
@@ -21,12 +21,22 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
         return projects + [{"root": f, "source": "folder"} for f in chat.folders()]
 
     kit = speckit.SpecKit(sk_roots, loop_running or (lambda root: False))
+    runner = speckit_run.Runner(kit, chat)
+
+    async def body_of(request: Request) -> dict:
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise HTTPException(400, "JSON غير صالح")
+        if not isinstance(body, dict):
+            raise HTTPException(400, "المتوقع كائن JSON")
+        return body
 
     async def run(fn, *a, **kw):
         try:
             return await run_in_threadpool(lambda: fn(*a, **kw))
         except (checkpoints.CheckpointError, speckit.SpecKitError) as e:
-            raise HTTPException(e.status, str(e))
+            raise HTTPException(e.status, getattr(e, "detail", None) or str(e))
 
     def busy(root: str) -> bool:
         """توليد جارٍ يعمل على المجلد نفسه (قد يعدّل ملفاته الآن)."""
@@ -58,13 +68,7 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
 
     @router.post("/api/agent/checkpoints/{cid}/restore")
     async def cp_restore(cid: str, request: Request):
-        try:
-            body = json.loads(await request.body() or b"{}")
-        except ValueError:
-            raise HTTPException(400, "JSON غير صالح")
-        if not isinstance(body, dict):
-            raise HTTPException(400, "المتوقع كائن JSON")
-        return await run(restore, cid, body)
+        return await run(restore, cid, await body_of(request))
 
     @router.delete("/api/agent/checkpoints/{cid}")
     async def cp_delete(cid: str):
@@ -87,5 +91,22 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     async def sk_doc(root: str = "", spec: str = "", name: str = "spec"):
         return await run(kit.doc, root, spec, name)
 
-    router.speckit = kit
+    # ── Spec-Kit: السياق والتشغيل والتعليم والتحقق (agent/speckit_run.py) ─────────────────────────────────
+    @router.post("/api/speckit/context")
+    async def sk_context(request: Request):
+        return await run(runner.context, await body_of(request))
+
+    @router.post("/api/speckit/run")
+    async def sk_run(request: Request):
+        return await run(runner.run, await body_of(request))
+
+    @router.post("/api/speckit/mark")
+    async def sk_mark(request: Request):
+        return await run(runner.mark, await body_of(request))
+
+    @router.post("/api/speckit/verify")
+    async def sk_verify(request: Request):
+        return await run(runner.verify, await body_of(request))
+
+    router.speckit, router.speckit_runner = kit, runner
     return router
