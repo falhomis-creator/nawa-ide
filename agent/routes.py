@@ -1,12 +1,18 @@
-"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ — رفيعة: كل المنطق في وحدات الحزمة. تُركَّب في server.py بنداء واحد."""
+"""مسارات ‎/api/agent/*‎ و ‎/api/speckit/*‎ وملفا الواجهة ‎/agent-ui.js‎ و ‎/speckit-ui.js‎ — رفيعة: كل المنطق في وحدات الحزمة.
+تُركَّب في server.py بنداء واحد."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import checkpoints, modes, speckit, speckit_run
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js"}        # المسار ⇒ الملف في static/
 
 
 def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
@@ -49,6 +55,18 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
         if not dry and busy(cp["root"]):
             raise checkpoints.CheckpointError("تُولَّد إجابة الآن على هذا المجلد؛ أوقفها أو انتظر ثم استرجع", 409)
         return store.restore(cid, body.get("paths"), dry)
+
+    # ── ملفا الواجهة: منتقي الوضع والنقاط (window.HubAgent) وبطاقة Progress (window.HubSpecKit) ─────────────
+    def ui(name: str):
+        return FileResponse(STATIC_DIR / UI_FILES[name], media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+    @router.get("/agent-ui.js")
+    def agent_ui():
+        return ui("agent-ui.js")
+
+    @router.get("/speckit-ui.js")
+    def speckit_ui():
+        return ui("speckit-ui.js")
 
     @router.get("/api/agent/config")
     async def config():

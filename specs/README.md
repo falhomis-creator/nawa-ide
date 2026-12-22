@@ -7,7 +7,7 @@
 | المواصفة | الحالة | الفرع | المحتوى |
 |---|---|---|---|
 | [`001-unified-providers`](001-unified-providers/SUMMARY.md) | **مغلقة** | `feat/nawa-phase1` | حزمة `providers/`: أي حساب وأي موديل (Claude CLI بحسابات معزولة، Anthropic API، OpenAI-compatible، Gemini) بحلقة أدوات وموافقات واحدة. |
-| [`002-unified-agent-engine`](002-unified-agent-engine/spec.md) | **قيد التنفيذ** (القرارات معتمدة · المهام 1–6 من 8 منجزة) | `002-unified-agent-engine` | استخراج نواة `agent/` من `chat_module.py` · أوضاع الوكيل (`ask` / `plan` / `agent` / `debug`) · نقاط الاسترجاع (Checkpoints) · فاصل `<think>` · ميزة Spec-Kit داخل الـ IDE. |
+| [`002-unified-agent-engine`](002-unified-agent-engine/spec.md) | **قيد التنفيذ** (القرارات معتمدة · المهام 1–7 من 8 منجزة) | `002-unified-agent-engine` | استخراج نواة `agent/` من `chat_module.py` · أوضاع الوكيل (`ask` / `plan` / `agent` / `debug`) · نقاط الاسترجاع (Checkpoints) · فاصل `<think>` · ميزة Spec-Kit داخل الـ IDE. |
 | `003-context-mcp-compaction` | مخططة | — | `@mentions` (`@file` / `@folder` / `@git` / `@terminal` / `@archive`) · MCP Client موحّد يمر على بوابة الموافقة · Auto-Compaction · Repo Map · توحيد حلقتي الأدوات · OpenAI Responses API. |
 | `004-ide-workspace-shell` | مخططة | — | واجهة Vite + React: Monaco (تبويبات، Diff Editor، Ctrl+K)، شجرة الملفات، بحث ripgrep، لوحة Git، طرفية PTY عبر `xterm.js`. |
 | `005-scale-desktop` | فكرة | — | `tree-sitter` Repo Map موسّع، وصول آمن عبر LAN/WireGuard، مُغلِّف سطح مكتب خفيف. |

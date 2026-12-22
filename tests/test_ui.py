@@ -1,0 +1,231 @@
+"""واجهة Nawa (002 T7) — فحوص ثابتة ونهايات مسارات، بلا متصفح ولا خادم خلفي ولا شبكة.
+
+- الهوية: رموز Claude Desktop Warm Minimalist في index.html (فاتح افتراضي + داكن) وخلو ملفات الواجهة من الألوان الصريحة.
+- الهيكل: الأعمدة الثلاثة ومربّع الإدخال ومنتقي الوضع وبطاقة Progress و «Used in this session».
+- العقود: ما ترسله الواجهة إلى ‎/api/agent/*‎ و ‎/api/speckit/*‎، وحارس «لا agent_mode للمحادثات القديمة».
+- عدم الكسر: معرّفات لوحة Handoff والأرشيف ومدير الحسابات باقية، وملفات الواجهة تُخدم من تطبيق الخادم.
+- اختياري: ‎NAWA_JSDOM=<مجلد node_modules فيه jsdom>‎ يشغّل فحص الدخان ‎tests/ui/smoke.js‎ (خارج البوابة: بلا اعتماديات).
+
+التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_ui‎
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HUB = os.path.dirname(HERE)
+for p in (HERE, HUB):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import test_agent as ta  # noqa: E402
+
+STATIC = Path(HUB, "static")
+HEX = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-zA-Z_-])")
+# لوحة الألوان المعتمدة (الفاتح الدافئ): الرمز ⇒ القيمة
+PALETTE = {"--bg": "#FAF9F5", "--card": "#FFFFFF", "--surface": "#F0EEE7", "--border": "#E6E4DD", "--text": "#1C1B18",
+           "--text-2": "#6E6C65", "--accent": "#D97757", "--busy": "#EAB308"}
+
+
+def read(name: str) -> str:
+    return (STATIC / name).read_text(encoding="utf-8")
+
+
+def block(css: str, selector: str) -> str:
+    """جسم أول قاعدة CSS تبدأ بالمحدِّد."""
+    i = css.index(selector + " {")
+    return css[i:css.index("}", i)]
+
+
+class Theme(unittest.TestCase):
+    def setUp(self):
+        self.html = read("index.html")
+        self.css = self.html[self.html.index("<style>"):self.html.index("</style>")]
+
+    def test_warm_light_palette_is_the_default(self):
+        root = block(self.css, ":root")
+        for token, value in PALETTE.items():
+            self.assertRegex(root, re.escape(token) + r":\s*" + value + r"\b", token)
+        self.assertIn("--r-card: 14px", root)
+        self.assertIn("--r-composer: 18px", root)
+        self.assertIn("color-scheme: light", root)
+
+    def test_dark_theme_overrides_every_semantic_token(self):
+        light, dark = block(self.css, ":root"), block(self.css, '[data-theme="dark"]')
+        names = lambda b: set(re.findall(r"(--[a-z0-9-]+):", b))       # noqa: E731
+        missing = names(light) - names(dark) - {"--r-card", "--r-composer"}
+        self.assertEqual(missing, set())
+        self.assertIn("color-scheme: dark", dark)
+        self.assertRegex(dark, r"--accent:\s*#D97757")                 # لون التأكيد واحد في السمتين
+
+    def test_theme_is_applied_before_paint_and_saved(self):
+        head = self.html[:self.html.index("<style>")]
+        self.assertIn("nawa.theme", head)
+        self.assertIn("window.NawaTheme", head)
+        self.assertIn("d.dataset.theme = read()", head)
+        self.assertLess(head.index("window.NawaTheme"), head.index("/vendor/tailwind.js"))       # قبل Tailwind والرسم: بلا وميض
+        self.assertIn("return 'light'", head)                                                    # الافتراضي فاتح
+
+    def test_tailwind_colors_read_the_theme_variables(self):
+        head = self.html[:self.html.index("<style>")]
+        for family in ("slate", "red", "amber", "emerald", "sky", "violet"):
+            self.assertIn(f"{family}: fam('{family}')", head, family)
+            for shade in (50, 500, 950):
+                for blk in (":root", '[data-theme="dark"]'):
+                    self.assertRegex(block(self.css, blk), rf"--{family}-{shade}:\d+ \d+ \d+;", (family, shade, blk))
+        self.assertIn("<alpha-value>", head)
+        self.assertIn("borderColor: line", head)
+
+    def test_no_literal_colors_outside_the_token_blocks(self):
+        rest = self.css[self.css.index("html, body {"):]
+        self.assertEqual([m for m in HEX.findall(rest) if m.lower() != "#fff"], [])
+        for name in ("chat.js", "agent.js", "speckit.js", "providers.js"):
+            src = read(name)
+            self.assertEqual(HEX.findall(src), [], name)
+            self.assertNotIn("rgba(", src, name)
+            self.assertIn("var(--", src, name)
+
+    def test_legacy_views_keep_only_the_accent_literal(self):
+        body = self.html[self.html.index("</style>"):]
+        self.assertEqual({m.lower() for m in HEX.findall(body)} - {"#d97757"}, set())
+        self.assertEqual({m.lower() for m in HEX.findall(read("archive.js"))} - {"#d97757"}, set())
+
+
+class Shell(unittest.TestCase):
+    def setUp(self):
+        self.chat, self.agent, self.sk, self.html = read("chat.js"), read("agent.js"), read("speckit.js"), read("index.html")
+
+    def test_three_columns_and_composer(self):
+        for needle in ('id="chSide"', 'id="chSide2"', 'id="chMain"', 'id="chBox"', 'id="chInput"', 'id="chSend"', 'id="chAttach"', 'id="chBar"',
+                       'id="chModel"', 'id="chEffort"', 'id="agModeBar"', 'id="skPanel"', 'id="agSession"', 'id="agTools"', 'id="agCps"', 'id="agCpBadge"',
+                       'id="chAccCard"', 'id="chAccount"', 'id="chSideBtn"', 'id="chSide2Btn"', 'id="chThemeBtn"', 'id="chDirBtn"', 'id="chNavArchive"'):
+            self.assertIn(needle, self.chat, needle)
+        for label in ("Progress", "Used in this session", "Connectors / Tools", "Memory", "Checkpoints", "Show more", "Used tool", "Running", "Waiting for approval"):
+            self.assertIn(label, self.chat, label)
+        self.assertIn("#chSide{width:260px", self.chat)
+        self.assertIn("border-radius:var(--r-card)", self.chat)
+        self.assertIn("border-radius:var(--r-composer)", self.chat)
+        self.assertLess(self.chat.index('id="chBox"'), self.chat.index('id="chBar"'))       # سطر المنتقيات خارج البطاقة وتحتها
+        self.assertNotIn('id="chPerm"', self.chat)                                           # منتقي واحد للوضع بدل قائمة الصلاحية
+
+    def test_shell_is_direction_agnostic(self):
+        for name, src in (("chat.js", self.chat), ("agent.js", self.agent), ("speckit.js", self.sk)):
+            self.assertEqual(re.findall(r"(?<![\w-])(?:m[lr]-auto|text-(?:left|right)|p[lr]-\d|border-[lr])(?![\w-])", src), [], name)
+            self.assertEqual(re.findall(r"(?<![\w-])(?:margin|padding|border)-(?:left|right)\s*:", src), [], name)
+        self.assertIn("root.dir = LS.get('nawa.dir', 'rtl')", self.chat)
+        self.assertIn("margin-inline-start:auto", self.chat)
+
+    def test_top_switch_is_the_same_in_every_panel(self):
+        self.assertIn("window.NawaNav", self.html)
+        self.assertIn("NawaNav.go('archive')", self.html)
+        for src in (self.html, self.chat, read("archive.js")):
+            self.assertIn('class="seg"', src)
+            for label in ("محادثة", "الأرشيف", "المشاريع"):
+                self.assertIn(">" + label + "<", src)
+        self.assertIn("&lt;/&gt;", self.html)                                                # الموضع التمهيدي لمساحة الكود
+        self.assertIn("&lt;/&gt;", self.chat)
+
+    def test_legacy_ids_survive(self):
+        for needle in ('id="btnChat"', 'id="btnArchive"', 'id="btnAccounts"', 'id="btnProviders"', 'id="projectList"', 'id="accountsView"', 'id="content"',
+                       'id="toasts"', 'id="logView"', 'id="aAcross"', 'id="autoLine"', 'id="decisionCard"', 'id="btnStart"', 'id="btnAuto"', 'id="btnMemSave"'):
+            self.assertIn(needle, self.html, needle)
+        order = [self.html.index(f'<script src="/{n}"></script>') for n in ("archive-ui.js", "providers-ui.js", "agent-ui.js", "speckit-ui.js", "chat-ui.js")]
+        self.assertEqual(order, sorted(order))                                               # chat.js آخراً: يجد HubAgent و HubSpecKit جاهزين
+        for needle in ("window.HubBlocks", "window.HubArchive", 'id="arcBtnClose"', 'id="arcChat"'):
+            self.assertIn(needle, read("archive.js"), needle)
+        self.assertIn("window.HubProviders", read("providers.js"))
+        self.assertIn("window.HubChat = { open, close", self.chat)
+
+    def test_mode_picker_contract(self):
+        self.assertIn("window.HubAgent = { init, modes, conversation, event, badges", self.agent)
+        self.assertIn("/api/agent/config", self.agent)
+        self.assertIn("label: 'محادثة'", self.agent)
+        # التحويل للمحادثات القديمة (OD-002.2): off ← محادثة · read ← Ask · ask/auto ← Agent
+        self.assertIn("return ws.permission === 'off' ? '' : ws.permission === 'read' ? 'ask' : 'agent';", self.agent)
+        # agent_mode لا يُرسل إلا إن اختير صراحةً
+        self.assertIn("C.ws.agent_mode != null ? { agent_mode: C.ws.agent_mode } : {}", self.chat)
+        self.assertIn("patch.permission === 'auto' && (C.ws || {}).permission !== 'auto'", self.chat)      # Auto يُؤكَّد قبل حفظه
+        self.assertIn("confirm(", self.chat[self.chat.index("function pickMode"):self.chat.index("function pickMode") + 700])
+
+    def test_checkpoints_contract(self):
+        for needle in ("/api/agent/checkpoints?limit=30&conversation=", "/diff", "/restore", "dry_run: true", "safety_checkpoint", "checkpoint_created", "data-undo", "data-cp"):
+            self.assertIn(needle, self.agent, needle)
+        self.assertLess(self.agent.index("dry_run: true"), self.agent.index("B.api('POST', url, {})"))      # المعاينة قبل الاسترجاع
+
+    def test_speckit_contract(self):
+        self.assertIn("window.HubSpecKit = { init", self.sk)
+        for path in ("/api/speckit/roots", "/api/speckit/specs?", "/api/speckit/spec?", "/api/speckit/doc?", "/api/speckit/context", "/api/speckit/run",
+                     "/api/speckit/mark", "/api/speckit/verify"):
+            self.assertIn(path, self.sk, path)
+        for needle in ("expect_sha: K.data.sha", "confirm: true", "needs_confirm", "command: t.verify[i]", "api_folders: folders.concat([K.root])", "handoff_running",
+                       "'X-Claude-Hub': '1'"):
+            self.assertIn(needle, self.sk, needle)
+        self.assertNotIn("tasks.md', '", self.sk)                                            # اللوحة لا تكتب الملف بنفسها: كل كتابة عبر ‎/api/speckit/mark‎
+
+    def test_think_tags_switch_in_account_form(self):
+        src = read("providers.js")
+        self.assertIn('name="think_tags"', src)
+        self.assertIn("body.think_tags = f.think_tags.checked ? 'auto' : 'off'", src)
+        self.assertIn("a.provider === 'openai'", src)
+
+
+class Served(ta.ChatBase):
+    """ملفات الواجهة من تطبيق الخادم نفسه (ببيانات مؤقتة)."""
+
+    def app(self):
+        import server
+        self.assertNotEqual(os.path.realpath(server.DATA_DIR), os.path.realpath(os.path.join(HUB, "data")))
+        return server.app
+
+    def get(self, path, **headers):
+        return self.e.tc.call(self.app(), "GET", path, headers=list(headers.items()))
+
+    def test_ui_files_are_served(self):
+        for path, marker, name in (("/agent-ui.js", b"window.HubAgent", "agent.js"), ("/speckit-ui.js", b"window.HubSpecKit", "speckit.js")):
+            st, body = self.get(path)
+            self.assertEqual(st, 200, path)
+            self.assertIn(marker, body)
+            self.assertEqual(body, (STATIC / name).read_bytes())
+        st, body = self.get("/")
+        html = body.decode()
+        self.assertEqual(st, 200)
+        for needle in ('src="/agent-ui.js"', 'src="/speckit-ui.js"', 'src="/chat-ui.js"', 'src="/archive-ui.js"', 'src="/providers-ui.js"', "NawaTheme", "#FAF9F5"):
+            self.assertIn(needle, html, needle)
+        self.assertIn(b"HubChat", self.get("/chat-ui.js")[1])
+
+    def test_ui_files_obey_the_local_guard(self):
+        for path in ("/agent-ui.js", "/speckit-ui.js"):
+            self.assertEqual(self.get(path, host="evil.example")[0], 403, path)
+
+    def test_config_feeds_the_mode_picker(self):
+        import json
+        st, body = self.get("/api/agent/config")
+        cfg = json.loads(body)
+        self.assertEqual(st, 200)
+        self.assertEqual([m["id"] for m in cfg["modes"]], ["ask", "plan", "agent", "debug"])
+        self.assertEqual({m["id"]: m["permission"]["ceiling"] for m in cfg["modes"]}, {"ask": "read", "plan": "read", "agent": "auto", "debug": "auto"})
+        for m in cfg["modes"]:
+            self.assertTrue(m["label"] and m["description"])
+
+
+class Syntax(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
+    def test_every_static_script_parses(self):
+        for f in sorted(STATIC.glob("*.js")) + [Path(HERE, "ui", "smoke.js")]:
+            r = subprocess.run(["node", "--check", str(f)], capture_output=True, timeout=60)
+            self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr.decode('utf-8', 'replace')[:400]}")
+
+    @unittest.skipUnless(shutil.which("node") and os.environ.get("NAWA_JSDOM"), "اختياري: NAWA_JSDOM=<node_modules فيه jsdom>")
+    def test_jsdom_smoke(self):
+        r = subprocess.run(["node", str(Path(HERE, "ui", "smoke.js"))], capture_output=True, timeout=180, env={**os.environ, "NODE_PATH": os.environ["NAWA_JSDOM"]})
+        out = r.stdout.decode("utf-8", "replace")
+        self.assertEqual(r.returncode, 0, out[-1500:])
+        self.assertRegex(out, r"failed=0 js_errors=0")
+
+
+if __name__ == "__main__":
+    unittest.main()

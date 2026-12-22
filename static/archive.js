@@ -37,7 +37,9 @@
   root.className = 'hidden fixed inset-0 z-40 bg-slate-950 text-slate-200 flex flex-col';
   root.innerHTML =
     '<div class="px-5 py-3 border-b border-slate-800 flex items-center gap-3 flex-wrap">' +
-      '<div class="font-bold text-slate-50 text-lg">🗄 أرشيف كلود</div>' +
+      '<div class="seg" role="tablist" aria-label="اللوحات" style="width:230px"><button id="arcNavChat" role="tab">محادثة</button><button class="on" role="tab" aria-selected="true">الأرشيف</button>' +
+        '<button id="arcNavProjects" role="tab">المشاريع</button></div>' +
+      '<div class="font-bold text-slate-50 text-lg">أرشيف كلود</div>' +
       '<div id="arcCounts" class="text-xs text-slate-500"></div>' +
       '<div class="mr-auto flex items-center gap-2">' +
         '<span id="arcProgress" class="text-xs text-slate-400"></span>' +
@@ -138,7 +140,7 @@
     el('arcListInfo').textContent = r.total + ' محادثة' + (r.total > r.items.length ? ' (المعروض ' + r.items.length + ')' : '') + (A.q ? ' — نتائج «' + A.q + '»' : '');
     el('arcConvs').innerHTML = r.items.length ? r.items.map(c =>
       '<button data-c="' + esc(c.uuid) + '" class="arcC block w-full text-right px-3 py-2 border-b border-slate-900 hover:bg-slate-900">' +
-        '<div class="flex items-center gap-2"><span class="font-semibold text-slate-100 truncate" dir="auto">' + (c.starred ? '<span style="color:#fbbf24">★</span> ' : '') + (c.origin === 'hub' ? '💬 ' : '') + esc(c.name || '(بلا عنوان)') + '</span></div>' +
+        '<div class="flex items-center gap-2"><span class="font-semibold text-slate-100 truncate" dir="auto">' + (c.starred ? '<span style="color:var(--busy)">★</span> ' : '') + (c.origin === 'hub' ? '💬 ' : '') + esc(c.name || '(بلا عنوان)') + '</span></div>' +
         '<div class="text-xs text-slate-500 flex gap-2"><span class="truncate" dir="auto">' + esc(c.project_name) + '</span><span class="mr-auto shrink-0" dir="ltr">' + esc(fmt(c.updated_at)) + ' · ' + c.messages + '</span></div>' +
         (c.snippet ? '<div class="text-xs text-slate-400 mt-1" dir="auto" style="word-break:break-word">' + esc(c.snippet) + '</div>' : '') +
       '</button>').join('') : '<div class="p-6 text-center text-slate-500 text-sm">' + (A.total === 0 && !A.q && !A.starred && !A.project ? 'الأرشيف فارغ. استورد ملفات تصدير Claude من الأعلى.' : 'لا نتائج.') + '</div>';
@@ -213,10 +215,10 @@
   // ── كتل الرسالة (content_json): النص ظاهر، والتفكير والأدوات في مربعات مطويّة ─────────────
   const CLIP_NOTE = '<div class="text-xs text-slate-500 mt-1">… اختُصر المحتوى للعرض</div>';
   const pre = (t, color) => '<pre class="mono text-xs p-3 overflow-auto" dir="ltr" style="max-height:420px;white-space:pre-wrap;word-break:break-word;' +
-    'background:#020617;border-radius:6px;color:' + (color || '#cbd5e1') + '">' + e(t) + '</pre>';
+    'background:var(--sunken);border-radius:6px;color:' + (color || 'var(--text)') + '">' + e(t) + '</pre>';
   // المربعات مطويّة ومحتواها كسول: تُحفظ دالة المحتوى في LAZY ولا يُبنى HTML إلا عند أول فتح (مستمع toggle على document)
   const fold = (icon, title, bodyFn, tone) =>
-    '<details data-lz="' + (LAZY.map.set(++LAZY.next, bodyFn), LAZY.next) + '" class="rounded-lg border my-2 text-sm" style="border-color:' + (tone || '#334155') + ';background:#0b1220">' +
+    '<details data-lz="' + (LAZY.map.set(++LAZY.next, bodyFn), LAZY.next) + '" class="rounded-lg border my-2 text-sm" style="border-color:' + (tone || 'var(--border)') + ';background:var(--sunken)">' +
       '<summary class="cursor-pointer select-none px-3 py-1.5 text-slate-400 flex gap-2 items-center"><span>' + icon + '</span>' +
       '<span class="truncate" dir="auto">' + title + '</span></summary><div class="px-3 pb-3 lzBody"></div></details>';
   document.addEventListener('toggle', ev => {
@@ -228,8 +230,8 @@
     if (fn && body) { try { body.innerHTML = fn(); } catch (err) { body.textContent = err.message; } }
   }, true);
   function resultBody(r) {
-    return '<div class="text-xs text-slate-500 mt-2 mb-1">' + (r.is_error ? '<span style="color:#f87171">⚠️ خطأ في النتيجة</span>' : '📤 النتيجة') + '</div>' +
-      (r.text ? pre(r.text, r.is_error ? '#fca5a5' : null) : '<div class="text-xs text-slate-500">(فارغة)</div>') + (r.clipped ? CLIP_NOTE : '');
+    return '<div class="text-xs text-slate-500 mt-2 mb-1">' + (r.is_error ? '<span style="color:var(--err)">⚠️ خطأ في النتيجة</span>' : '📤 النتيجة') + '</div>' +
+      (r.text ? pre(r.text, r.is_error ? 'var(--err)' : null) : '<div class="text-xs text-slate-500">(فارغة)</div>') + (r.clipped ? CLIP_NOTE : '');
   }
   function renderBlocks(blocks, attachments) {
     const results = {}, used = new Set();
@@ -245,19 +247,19 @@
         const r = b.id && results[b.id];
         if (r) used.add(r);
         const title = '<span class="mono" dir="ltr">' + e(b.name) + '</span>' + (b.integration ? ' · ' + e(b.integration) : '') +
-          (b.message ? ' — ' + e(b.message) : '') + (r && r.is_error ? ' <span style="color:#f87171">⚠️</span>' : '');
+          (b.message ? ' — ' + e(b.message) : '') + (r && r.is_error ? ' <span style="color:var(--err)">⚠️</span>' : '');
         return fold('🔧', title, () =>
           '<div class="text-xs text-slate-500 mb-1">📥 المدخلات</div>' + (b.input ? pre(b.input) : '<div class="text-xs text-slate-500">(بلا مدخلات)</div>') +
-          (b.clipped ? CLIP_NOTE : '') + (r ? resultBody(r) : ''), r && r.is_error ? '#7f1d1d' : null);
+          (b.clipped ? CLIP_NOTE : '') + (r ? resultBody(r) : ''), r && r.is_error ? 'var(--err-line)' : null);
       }
       if (b.type === 'tool_result') {
         if (used.has(b) || (b.tool_use_id && ids.has(b.tool_use_id))) return '';
         return fold('📤', 'نتيجة أداة' + (b.name ? ' <span class="mono" dir="ltr">' + e(b.name) + '</span>' : '') +
-          (b.is_error ? ' <span style="color:#f87171">⚠️</span>' : ''), () => resultBody(b), b.is_error ? '#7f1d1d' : null);
+          (b.is_error ? ' <span style="color:var(--err)">⚠️</span>' : ''), () => resultBody(b), b.is_error ? 'var(--err-line)' : null);
       }
       if (b.type === 'file' && b.attachment_id && b.kind === 'image')
         return '<a href="/api/chat/attachments/' + e(b.attachment_id) + '" target="_blank" rel="noopener" class="inline-block my-1 ml-2">' +
-          '<img src="/api/chat/attachments/' + e(b.attachment_id) + '" alt="' + e(b.title) + '" style="max-height:180px;max-width:280px;border-radius:8px;border:1px solid #334155"></a>';
+          '<img src="/api/chat/attachments/' + e(b.attachment_id) + '" alt="' + e(b.title) + '" style="max-height:180px;max-width:280px;border-radius:8px;border:1px solid var(--border)"></a>';
       if (b.type === 'file')
         return '<div class="text-xs text-slate-400 my-1">' + (b.kind === 'image' ? '🖼 ' : '📄 ') + (b.attachment_id
           ? '<a class="underline" dir="auto" target="_blank" rel="noopener" href="/api/chat/attachments/' + e(b.attachment_id) + '">' + e(b.title) + '</a>'
@@ -272,7 +274,7 @@
   function msgHtml(m) {
     const me = m.sender === 'human' || m.sender === 'user';
     return '<div class="rounded-xl border ' + (me ? 'border-slate-700 bg-slate-900' : 'border-slate-800') + ' p-4">' +
-      '<div class="text-xs mb-2 flex gap-2"><span class="font-bold" style="color:' + (me ? '#93c5fd' : '#d97757') + '">' + esc(who(m.sender)) + '</span>' +
+      '<div class="text-xs mb-2 flex gap-2"><span class="font-bold" style="color:' + (me ? 'var(--text-2)' : 'var(--accent)') + '">' + esc(who(m.sender)) + '</span>' +
       '<span class="text-slate-500" dir="ltr">' + esc(fmt(m.created_at)) + '</span></div>' +
       (m.blocks ? renderBlocks(m.blocks, m.attachments) : '<div class="md" dir="auto" style="word-break:break-word">' + md(m.text || '') + '</div>') +
       '</div>';
@@ -309,7 +311,7 @@
     A.shown = 0;
     moreMsgs();
     el('arcMore').onclick = moreMsgs;
-    const paintStar = () => { el('arcStar').innerHTML = A.conv.starred ? '<span style="color:#fbbf24">★</span> مهمة — إلغاء التمييز' : 'تمييز كمهم ★'; };
+    const paintStar = () => { el('arcStar').innerHTML = A.conv.starred ? '<span style="color:var(--busy)">★</span> مهمة — إلغاء التمييز' : 'تمييز كمهم ★'; };
     paintStar();
     el('arcStar').onclick = async () => {
       try {
@@ -543,12 +545,16 @@
   el('arcSearch').oninput = ev => { clearTimeout(A.timer); A.timer = setTimeout(() => { A.q = ev.target.value.trim(); loadConvs(); }, 220); };
   el('arcStarFilter').onclick = () => {
     A.starred = !A.starred;
-    el('arcStarFilter').style.background = A.starred ? '#d97757' : ''; el('arcStarFilter').style.color = A.starred ? '#0f172a' : '';
+    el('arcStarFilter').style.background = A.starred ? 'var(--accent)' : ''; el('arcStarFilter').style.color = A.starred ? 'var(--accent-ink)' : '';
     loadConvs();
   };
   el('arcProjectSel').onchange = ev => pickProject(ev.target.value, false);
   function close() { A.open = false; root.classList.add('hidden'); }
   el('arcBtnClose').onclick = close;
+  // المبدّل العلوي نفسه في كل اللوحات (NawaNav في index.html)
+  const nav = v => { if (window.NawaNav) window.NawaNav.go(v); else { close(); if (v === 'chat' && window.HubChat) window.HubChat.open(); } };
+  el('arcNavChat').onclick = () => nav('chat');
+  el('arcNavProjects').onclick = () => nav('projects');
   document.addEventListener('keydown', ev => { if (A.open && ev.key === 'Escape') close(); });
   async function open() {
     A.open = true; root.classList.remove('hidden');

@@ -1,13 +1,15 @@
-// المحادثة — واجهة شبيهة بـ Claude Desktop (يخدمها chat_module.py على /chat-ui.js).
+// المحادثة — واجهة الأعمدة الثلاثة بهوية Claude Desktop Warm Minimalist (يخدمها chat_module.py على /chat-ui.js).
+// الألوان كلها من متغيرات السمة في index.html (‎--bg --card --surface --border --text --accent …‎)؛ لا لون صريح هنا.
+// منتقي الوضع ونقاط الاسترجاع في agent.js (window.HubAgent)، ولوحة Progress في speckit.js (window.HubSpecKit).
 // تعتمد على أدوات الصفحة: api و esc و toast و mdRender، وعلى window.HubBlocks من archive.js (عرض الكتل المطويّة).
 (function () {
   'use strict';
   const C = { open: false, cfg: null, list: [], q: '', project: '', scope: 'hub', conv: null, draftProject: '', atts: [], streaming: false,
-              lastI: 0, live: null, timer: null, shownFrom: 0, proposals: [], seq: 0 };
+              lastI: 0, live: null, timer: null, tick: null, shownFrom: 0, proposals: [], seq: 0, wide: new Set() };
   const e = v => esc(v == null ? '' : v);
   const H = () => window.HubBlocks || { renderBlocks: () => '', md: t => '<pre>' + e(t) + '</pre>', copy: async t => navigator.clipboard.writeText(t), fmt: t => t || '—', size: n => n + ' B' };
   const md = t => H().md(t || '');
-  const ORANGE = '#d97757';
+  const ORANGE = 'var(--accent)';
   const PAGE = 40;
 
   async function raw(method, url, body) {
@@ -17,82 +19,201 @@
     return d;
   }
 
-  // ── الهيكل ──────────────────────────────────────────────────────────────────
+  // ── الهيكل: الشريط الجانبي · بطاقة Progress · المحادثة — بخصائص منطقية فيعمل RTL و LTR ───────────
+  const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (err) { return d; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (err) { /* وضع خاص */ } } };
   const root = document.createElement('div');
   root.id = 'chatView';
-  root.className = 'hidden fixed inset-0 z-40 bg-slate-950 text-slate-200 flex';
+  root.className = 'hidden fixed inset-0 z-40 flex';
+  root.dir = LS.get('nawa.dir', 'rtl') === 'ltr' ? 'ltr' : 'rtl';
   root.innerHTML =
-    '<aside class="w-72 shrink-0 border-l border-slate-800 flex flex-col">' +
-      '<div class="px-3 py-3 border-b border-slate-800 flex items-center gap-2">' +
-        '<div class="font-bold text-slate-50 text-lg">💬 المحادثة</div>' +
-        '<button id="chClose" class="btn bg-slate-800 hover:bg-slate-700 text-xs mr-auto" title="إغلاق">✕</button></div>' +
-      '<div class="p-3 space-y-2 border-b border-slate-800">' +
-        '<button id="chNew" class="btn w-full text-slate-950 font-semibold" style="background:' + ORANGE + '">+ محادثة جديدة</button>' +
-        '<input id="chSearch" class="field text-sm" dir="auto" placeholder="ابحث في المحادثات…" autocomplete="off">' +
-        '<select id="chFilterProject" class="field text-xs"></select>' +
-        '<div class="flex gap-1 text-xs"><button data-sc="hub" class="chSc btn flex-1 bg-slate-800">محادثات اللوحة</button>' +
-          '<button data-sc="" class="chSc btn flex-1 bg-slate-800">الكل مع الأرشيف</button></div>' +
+    '<aside id="chSide" class="chCol">' +
+      '<div class="flex items-center gap-2 px-3 pt-3 pb-2"><div class="brand">N</div><div class="font-bold flex-1" dir="ltr">Nawa</div>' +
+        '<button id="chNew" class="ibtn" title="محادثة جديدة" aria-label="محادثة جديدة">✎</button></div>' +
+      '<div class="px-3 pb-2"><div class="seg" role="tablist" aria-label="اللوحات">' +
+        '<button class="on" role="tab" aria-selected="true">محادثة</button>' +
+        '<button id="chNavArchive" role="tab" title="أرشيف كلود">الأرشيف</button>' +
+        '<button id="chClose" role="tab" title="لوحة المشاريع والحلقات">المشاريع</button>' +
+        '<button class="fit mono" dir="ltr" disabled title="مساحة الكود — المرحلة 3">&lt;/&gt;</button></div></div>' +
+      '<div class="px-3 pb-2 flex items-center gap-1">' +
+        '<input id="chSearch" class="chSearch" dir="auto" placeholder="ابحث في المحادثات…" autocomplete="off" aria-label="بحث في المحادثات">' +
+        '<button data-sc="hub" class="chSc" title="محادثات اللوحة فقط">اللوحة</button>' +
+        '<button data-sc="" class="chSc" title="مع محادثات الأرشيف المستوردة">الكل</button></div>' +
+      '<div id="chList" class="flex-1 overflow-y-auto px-2 pb-2"></div>' +
+      '<div class="chSideFoot">' +
+        '<div id="chAccCard" class="chAcc" title="الحساب الذي يجيب — انقر للتبديل أو لإدارة الحسابات">' +
+          '<span id="chAccDot" class="chDot"></span>' +
+          '<div class="min-w-0 flex-1"><div id="chAccName" class="chAccName truncate" dir="auto"></div><div id="chAccSub" class="chAccSub truncate" dir="auto"></div></div>' +
+          '<span class="chChev dn"></span>' +
+          '<select id="chAccount" aria-label="الحساب الذي يجيب"></select></div>' +
+        '<div class="flex items-center gap-1 pt-1">' +
+          '<button id="chUsage" class="chQuiet flex-1 truncate hidden" title="تفاصيل الاستهلاك والرصيد"></button>' +
+          '<button id="chMemBtn" class="chQuiet" title="الذاكرة العامة وذاكرة المشاريع">الذاكرة <span id="chMemBadge" class="hidden chBadge"></span></button>' +
+          '<button id="chSettingsBtn" class="ibtn" title="الإعدادات" aria-label="الإعدادات">⚙</button></div>' +
       '</div>' +
-      '<div id="chList" class="flex-1 overflow-y-auto"></div>' +
-      '<div class="p-2 border-t border-slate-800 flex gap-1">' +
-        '<button id="chMemBtn" class="btn flex-1 bg-slate-800 hover:bg-slate-700 text-xs">🗂 الذاكرة <span id="chMemBadge" class="hidden chip yellow"></span></button>' +
-        '<button id="chSettingsBtn" class="btn flex-1 bg-slate-800 hover:bg-slate-700 text-xs">⚙ الإعدادات</button></div>' +
     '</aside>' +
+    '<aside id="chSide2" class="chCol"><div class="nwCard">' +
+      '<section id="skPanel"><div class="nwH">Progress</div><div class="nwNote">لوحة Spec-Kit غير محمّلة.</div></section>' +
+      '<div class="nwSep"></div>' +
+      '<section id="agSession"><div class="nwH">Used in this session</div>' +
+        '<div class="nwRow"><span class="nwK">Connectors / Tools</span><span id="agTools" class="nwV" dir="auto">—</span></div>' +
+        '<div class="nwRow"><span class="nwK">Memory</span><button id="chCtx" class="nwV nwLink" dir="auto" title="ما يُحقن في بداية المحادثة"></button></div>' +
+        '<div class="nwRow"><button id="chExtract" class="chQuiet ms-auto" title="يقترح تحديثاً للذاكرة العامة وذاكرة المشروع من هذه المحادثة">تحديث الذاكرة من المحادثة</button></div>' +
+        '<div class="nwRow"><span class="nwK">Checkpoints</span><span id="agCpBadge" class="chBadge ms-auto">0</span></div>' +
+        '<div id="agCps"></div>' +
+      '</section></div></aside>' +
     '<main id="chMain" class="flex-1 min-w-0 flex flex-col relative">' +
-      '<div class="px-5 py-2 border-b border-slate-800 flex items-center gap-2 flex-wrap min-h-[52px]">' +
-        '<div id="chTitle" class="font-bold text-slate-50 truncate cursor-pointer" dir="auto" title="انقر لإعادة التسمية">محادثة جديدة</div>' +
-        '<span id="chProjChip" class="chip"></span>' +
-        '<button id="chCtx" class="chip cursor-pointer hover:opacity-80" title="ما يُحقن في بداية المحادثة"></button>' +
-        '<div class="mr-auto flex items-center gap-2">' +
-          '<button id="chUsage" class="chip cursor-pointer hover:opacity-80 hidden" title="تفاصيل الاستهلاك والرصيد"></button>' +
-          '<button id="chExtract" class="btn bg-slate-800 hover:bg-slate-700 text-xs" title="يقترح تحديثاً للذاكرة العامة وذاكرة المشروع من هذه المحادثة">🧠 تحديث الذاكرة من هذه المحادثة</button>' +
-          '<button id="chDelete" class="btn bg-red-950 hover:bg-red-900 text-red-200 text-xs hidden" title="حذف المحادثة">🗑</button>' +
+      '<div class="chTop">' +
+        '<button id="chSideBtn" class="ibtn" title="إظهار / طيّ الشريط الجانبي" aria-label="الشريط الجانبي">☰</button>' +
+        '<select id="chProject" class="chBare" title="المشروع" aria-label="المشروع"></select><span class="chSlash">/</span>' +
+        '<div id="chTitle" class="chTitle truncate" dir="auto" title="انقر لإعادة التسمية">محادثة جديدة</div>' +
+        '<div class="ms-auto flex items-center gap-1">' +
+          '<span id="chStatus" class="chStatus"></span>' +
+          '<button id="chDelete" class="ibtn hidden" title="حذف المحادثة" aria-label="حذف المحادثة">🗑</button>' +
+          '<button id="chDirBtn" class="ibtn" title="اتجاه الواجهة: RTL / LTR" aria-label="اتجاه الواجهة">⇄</button>' +
+          '<button id="chThemeBtn" class="ibtn" title="تبديل السمة: فاتح / داكن" aria-label="تبديل السمة">◐</button>' +
+          '<button id="chSide2Btn" class="ibtn" title="إظهار / طيّ بطاقة Progress" aria-label="بطاقة Progress">▤</button>' +
         '</div></div>' +
       '<div id="chBanner" class="hidden"></div>' +
-      '<div id="chScroll" class="flex-1 overflow-y-auto"><div id="chMsgs" class="max-w-4xl mx-auto px-5 py-5 space-y-4"></div></div>' +
-      '<div class="max-w-4xl mx-auto w-full px-4 pb-4">' +
-        '<div id="chBox" class="rounded-2xl border border-slate-700 bg-slate-900">' +
+      '<div id="chScroll" class="flex-1 overflow-y-auto"><div id="chMsgs" class="chWrap py-6 space-y-5"></div></div>' +
+      '<div class="chWrap w-full pb-3">' +
+        // مربّع الإدخال العائم: + · الحقل · إرسال/إيقاف
+        '<div id="chBox" class="chBox">' +
           '<div id="chAtts" class="flex flex-wrap gap-2 px-3 pt-2 empty:hidden"></div>' +
-          '<textarea id="chInput" rows="2" dir="auto" class="w-full bg-transparent resize-none outline-none px-4 py-3 text-sm text-slate-100" style="max-height:40vh" ' +
-            'placeholder="اكتب رسالتك… (Enter للإرسال · Shift+Enter سطر جديد · Ctrl+V للصق صورة أو ملف)"></textarea>' +
-          '<div class="flex items-center gap-2 px-2 pb-2 flex-wrap text-xs">' +
-            '<button id="chAttach" class="btn bg-slate-800 hover:bg-slate-700" title="إرفاق ملفات نصية/كود/PDF أو صور">📎</button>' +
+          '<div class="flex items-end gap-1 p-2">' +
+            '<button id="chAttach" class="ibtn chPlus" title="إرفاق ملفات نصية/كود/PDF أو صور" aria-label="إرفاق">+</button>' +
             '<input id="chFile" type="file" multiple class="hidden">' +
-            '<select id="chProject" class="field text-xs" style="width:auto;max-width:180px" title="المشروع"></select>' +
-            '<select id="chAccount" class="field text-xs" style="width:auto;max-width:230px" title="الحساب الذي يجيب"></select>' +
-            '<span id="chStatus" class="text-slate-500"></span>' +
-            '<button id="chSend" class="btn text-slate-950 font-semibold mr-auto" style="background:' + ORANGE + '">إرسال ↵</button>' +
-          '</div>' +
-          // الشريط السفلي: البيئة والمجلد في جهة، والموديل والصلاحية في الجهة الأخرى
-          '<div id="chBar" class="flex items-center gap-2 px-2 py-1.5 flex-wrap text-xs border-t border-slate-800">' +
-            '<div id="chWsSide" class="flex items-center gap-2 flex-wrap">' +
-              '<select id="chEnv" class="field text-xs" style="width:auto" title="البيئة: أين تُشغَّل أوامر run_command"></select>' +
-              '<select id="chFolder" class="field text-xs mono" dir="ltr" style="width:auto;max-width:260px" title="مجلد المشروع (الجذر الذي لا تخرج عنه الأدوات)"></select>' +
-              '<span id="chFolderWarn" class="text-red-300 hidden"></span>' +
-            '</div>' +
-            '<button id="chTools" class="btn bg-slate-800 hover:bg-slate-700"></button>' +
-            '<div class="mr-auto flex items-center gap-2 flex-wrap">' +
-              '<select id="chModel" class="field text-xs" style="width:auto" title="الموديل"></select>' +
-              '<input id="chModelCustom" class="field text-xs hidden mono" dir="ltr" style="width:230px" list="chModelList" placeholder="اسم الموديل" title="الموديل" autocomplete="off" spellcheck="false">' +
-              '<datalist id="chModelList"></datalist>' +
-              '<select id="chEffort" class="field text-xs" style="width:auto" title="مستوى التفكير (Effort)"></select>' +
-              '<select id="chPerm" class="field text-xs" style="width:auto" title="مستوى صلاحية أدوات المشروع (API و Claude CLI)"></select>' +
-            '</div>' +
-          '</div></div></div>' +
-      '<div id="chDrop" class="hidden absolute inset-0 z-20 flex items-center justify-center text-lg font-semibold" style="background:rgba(2,6,23,.85);border:3px dashed ' + ORANGE + '">أفلت الملفات أو الصور هنا</div>' +
+            '<textarea id="chInput" rows="1" dir="auto" class="chInput" aria-label="الرسالة" ' +
+              'placeholder="اكتب رسالتك…  Enter للإرسال · Shift+Enter سطر جديد · Ctrl+V للصق صورة أو ملف"></textarea>' +
+            '<button id="chSend" class="chSend" title="إرسال" aria-label="إرسال">↑</button></div></div>' +
+        // السطر الهادئ خارج البطاقة: الموديل · الجهد · وضع الوكيل + Auto — ثم مساحة العمل (المجلد والبيئة)
+        '<div id="chBar" class="chBar">' +
+          '<select id="chModel" class="chPick" title="الموديل" aria-label="الموديل"></select>' +
+          '<input id="chModelCustom" class="chPick hidden mono" dir="ltr" style="width:200px" list="chModelList" placeholder="اسم الموديل" title="الموديل" autocomplete="off" spellcheck="false">' +
+          '<datalist id="chModelList"></datalist>' +
+          '<select id="chEffort" class="chPick" title="مستوى التفكير (Effort)" aria-label="مستوى التفكير"></select>' +
+          '<div id="agModeBar" class="flex items-center gap-2"></div>' +
+          '<div id="chWsSide" class="ms-auto flex items-center gap-1 min-w-0">' +
+            '<select id="chFolder" class="chPick mono" dir="ltr" style="max-width:220px" title="مجلد المشروع (الجذر الذي لا تخرج عنه الأدوات)" aria-label="مجلد المشروع"></select>' +
+            '<select id="chEnv" class="chPick" title="البيئة: أين تُشغَّل أوامر run_command" aria-label="البيئة"></select>' +
+            '<span id="chFolderWarn" class="hidden" style="color:var(--err)"></span></div>' +
+        '</div></div>' +
+      '<div id="chDrop" class="hidden absolute inset-0 z-20 flex items-center justify-center text-lg font-semibold" style="background:var(--overlay);border:3px dashed var(--accent)">أفلت الملفات أو الصور هنا</div>' +
     '</main>' +
-    '<div id="chModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(2,6,23,.75)"></div>';
+    '<div id="chModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:var(--overlay)"></div>';
   document.body.appendChild(root);
   const el = id => root.querySelector('#' + id);
   const style = document.createElement('style');
-  style.textContent = '#chatView .chSc.on{background:#334155;color:#f8fafc}' +
-    '#chatView .md pre{position:relative}#chatView .cpy{position:absolute;top:6px;left:6px;font-size:11px;padding:2px 8px;border-radius:6px;background:#1e293b;color:#cbd5e1;border:1px solid #334155;opacity:.85}' +
-    '#chatView .cpy:hover{opacity:1;background:#334155}#chatView .dIns{background:rgba(16,185,129,.15);color:#a7f3d0}#chatView .dDel{background:rgba(239,68,68,.15);color:#fecaca;text-decoration:line-through}' +
-    '#chatView .chTl summary{list-style:none}#chatView .chTl summary::-webkit-details-marker{display:none}' +
-    '#chatView .chTlRow{display:flex;gap:6px;align-items:baseline;padding:2px 0}#chatView .chTlRow .tg{color:#cbd5e1}#chatView .chTlRow .inf{color:#64748b;margin-right:auto}' +
-    '#chatView .chDiff div{white-space:pre;padding:0 6px}#chatView .chDiff .a{background:rgba(16,185,129,.14);color:#a7f3d0}#chatView .chDiff .d{background:rgba(239,68,68,.14);color:#fecaca}' +
-    '#chatView .chDiff .h{color:#93c5fd}#chatView .chDiff .f{color:#64748b}#chatView .chTlRow details summary{cursor:pointer}' +
-    '#chatView .caret::after{content:"▍";animation:chBlink 1s steps(2) infinite;color:' + ORANGE + '}@keyframes chBlink{50%{opacity:0}}';
+  style.textContent = [
+    '#chatView{background:var(--bg);color:var(--text)}',
+    '#chatView .chCol{flex:none;display:flex;flex-direction:column;min-height:0}',
+    '#chSide{width:260px;border-inline-end:1px solid var(--border)}',
+    '#chSide2{width:312px;padding-block:12px;padding-inline-start:12px}',
+    '#chatView.noSide #chSide,#chatView.noSide2 #chSide2{display:none}',
+    '#chatView select option{background:var(--card);color:var(--text)}',
+    // بطاقة Progress و «Used in this session»
+    '#chatView .nwCard{flex:1;min-height:0;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:var(--r-card);padding:14px}',
+    '#chatView .nwH{font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:8px}',
+    '#chatView .nwSep{height:1px;background:var(--border);margin:14px 0}',
+    '#chatView .nwRow{display:flex;align-items:center;gap:8px;min-height:26px;font-size:12.5px}',
+    '#chatView .nwK{color:var(--text-2);flex:none}',
+    '#chatView .nwV{margin-inline-start:auto;min-width:0;text-align:end;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#chatView .nwLink:hover{color:var(--accent-2)}',
+    '#chatView .nwNote{font-size:12px;color:var(--text-3);line-height:1.7}',
+    '#chatView .chBadge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 6px;border-radius:99px;background:var(--surface);color:var(--text-2);font-size:11px;font-weight:600}',
+    '#chatView .chQuiet{font-size:12px;color:var(--text-2);padding:4px 8px;border-radius:8px}',
+    '#chatView .chQuiet:hover{background:var(--surface);color:var(--text)}',
+    '#chatView .chQuiet:disabled{opacity:.5}',
+    // سهم صغير يتبع الاتجاه: للأمام مغلقاً وللأسفل مفتوحاً
+    '#chatView .chChev{display:inline-block;width:6px;height:6px;flex:none;border-inline-end:1.5px solid currentColor;border-block-end:1.5px solid currentColor;transform:rotate(45deg);opacity:.7}',
+    '#chatView[dir=ltr] .chChev{transform:rotate(-45deg)}',
+    '#chatView .chChev.dn,#chatView details[open]>summary>.chChev{transform:rotate(-45deg)}',
+    '#chatView[dir=ltr] .chChev.dn,#chatView[dir=ltr] details[open]>summary>.chChev{transform:rotate(45deg)}',
+    '@keyframes chPulse{50%{opacity:.35}}',
+    // الشريط الجانبي
+    '#chatView .chSearch{flex:1;min-width:0;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:5px 9px;font-size:13px;outline:none;color:var(--text)}',
+    '#chatView .chSearch:focus{border-color:var(--accent)}',
+    '#chatView .chSearch::placeholder{color:var(--text-3)}',
+    '#chatView .chSc{font-size:11px;padding:4px 7px;border-radius:7px;color:var(--text-3)}',
+    '#chatView .chSc.on{background:var(--surface);color:var(--text)}',
+    '#chatView .chGrpRow{display:flex;align-items:center;margin-top:8px}',
+    '#chatView .chGrp{display:flex;align-items:center;gap:7px;flex:1;min-width:0;padding:5px 8px;font-size:11.5px;font-weight:600;color:var(--text-3);text-align:start;border-radius:8px}',
+    '#chatView .chGrp:hover{color:var(--text)}',
+    '#chatView .chGrpN{font-weight:400;opacity:.8}',
+    '#chatView .chGrpAdd{width:24px;height:24px;opacity:0}',
+    '#chatView .chGrpRow:hover .chGrpAdd,#chatView .chGrpAdd:focus-visible{opacity:1}',
+    '#chatView .chItem{display:flex;align-items:center;gap:7px;width:100%;padding:6px 10px;border-radius:9px;font-size:13.5px;text-align:start}',
+    '#chatView .chItem:hover{background:var(--surface)}',
+    '#chatView .chItem.on{background:var(--surface);font-weight:600}',
+    '#chatView .chItem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#chatView .chItem .tg{font-size:10.5px;color:var(--text-3);flex:none}',
+    '#chatView .chSnip{font-size:11px;color:var(--text-3);padding-inline:24px 10px;padding-bottom:4px}',
+    '#chatView .chMoreG{font-size:11.5px;color:var(--text-3);padding:3px 24px;text-align:start;width:100%}',
+    '#chatView .chMoreG:hover{color:var(--text)}',
+    '#chatView .chDot{width:7px;height:7px;border-radius:99px;flex:none}',
+    '#chatView .chDot.busy{background:var(--busy);animation:chPulse 1.2s ease-in-out infinite}',
+    '#chatView .chDot.ok{background:var(--ok)}#chatView .chDot.off{background:var(--text-3)}',
+    '#chatView .chSideFoot{border-top:1px solid var(--border);padding:8px}',
+    '#chatView .chAcc{position:relative;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:12px;border:1px solid var(--border);background:var(--card)}',
+    '#chatView .chAcc:hover{border-color:var(--border-2)}',
+    '#chatView .chAcc select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}',
+    '#chatView .chAccName{font-size:13px;font-weight:600}#chatView .chAccSub{font-size:11px;color:var(--text-3)}',
+    // الشريط العلوي
+    '#chatView .chTop{display:flex;align-items:center;gap:6px;min-height:48px;padding:6px 12px}',
+    '#chatView .chBare{background:transparent;border:0;outline:0;color:var(--text-2);font-size:13.5px;max-width:200px;cursor:pointer;padding:2px 0;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}',
+    '#chatView .chBare:hover{color:var(--text)}',
+    '#chatView .chSlash{color:var(--text-3)}',
+    '#chatView .chTitle{font-weight:600;font-size:14px;cursor:pointer;max-width:46vw}',
+    '#chatView .chStatus{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}',
+    // الرسائل: رد الوكيل بلا فقاعة، ورسالة المستخدم فقاعة ناعمة تُطوى إن طالت
+    '#chatView .chWrap{max-width:780px;margin-inline:auto;padding-inline:20px}',
+    '#chatView .chMsg.chUser{margin-inline-start:auto;width:fit-content;max-width:86%;background:var(--surface);border-radius:16px;padding:10px 14px}',
+    '#chatView .chMeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-3);margin-top:6px;min-height:16px}',
+    '#chatView .chCopyMsg{opacity:0}#chatView .chMsg:hover .chCopyMsg,#chatView .chCopyMsg:focus-visible{opacity:1}',
+    '#chatView .chCopyMsg:hover{color:var(--text)}',
+    '#chatView .chClamp{max-height:11.5em;overflow:hidden;-webkit-mask-image:linear-gradient(black 55%,transparent);mask-image:linear-gradient(black 55%,transparent)}',
+    '#chatView .chMore{font-size:12px;color:var(--text-2);margin-top:4px;text-decoration:underline;text-underline-offset:3px}',
+    '#chatView .md pre{position:relative}',
+    '#chatView .cpy{position:absolute;top:6px;inset-inline-end:6px;font-size:11px;padding:2px 8px;border-radius:6px;background:var(--card);color:var(--text-2);border:1px solid var(--border);opacity:.85}',
+    '#chatView .cpy:hover{opacity:1;color:var(--text)}',
+    '#chatView .dIns{background:var(--ok-bg);color:var(--ok)}#chatView .dDel{background:var(--err-bg);color:var(--err);text-decoration:line-through}',
+    '#chatView .caret::after{content:"▍";animation:chBlink 1s steps(2) infinite;color:var(--accent)}@keyframes chBlink{50%{opacity:0}}',
+    '#chatView .chFold{border:1px solid var(--border);border-radius:10px;background:var(--sunken);margin:8px 0;font-size:13px}',
+    '#chatView .chFold.bad{border-color:var(--err-line)}',
+    // استدعاءات الأدوات: سطر واحد مدمج يتوسّع
+    '#chatView .chTl{margin:6px 0;font-size:12.5px}',
+    '#chatView .chTl>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text-2);padding:3px 0;width:fit-content;max-width:100%}',
+    '#chatView .chTl>summary::-webkit-details-marker{display:none}',
+    '#chatView .chTl>summary:hover{color:var(--text)}',
+    '#chatView .chTlName{font-weight:600;flex:none}',
+    '#chatView .chTlSub{color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    '#chatView .chTlTime{color:var(--text-3);font-variant-numeric:tabular-nums;flex:none}',
+    '#chatView .chDotS{width:7px;height:7px;border-radius:99px;flex:none;background:var(--text-3)}',
+    '#chatView .chDotS.run{background:var(--busy);animation:chPulse 1.2s ease-in-out infinite}',
+    '#chatView .chDotS.wait{background:var(--accent)}#chatView .chDotS.ok{background:var(--ok)}#chatView .chDotS.bad{background:var(--err)}',
+    '#chatView .chTlList{margin-inline-start:3px;padding-inline-start:14px;border-inline-start:1px solid var(--border)}',
+    '#chatView .chTlRow{display:flex;gap:6px;align-items:baseline;padding:2px 0;color:var(--text-2)}',
+    '#chatView .chTlRow .tg{color:var(--text)}#chatView .chTlRow .inf{color:var(--text-3);margin-inline-start:auto}',
+    '#chatView .chTlRow details summary{cursor:pointer}',
+    '#chatView .chDiff{background:var(--sunken)}#chatView .chDiff div{white-space:pre;padding:0 6px}',
+    '#chatView .chDiff .a{background:var(--ok-bg);color:var(--ok)}#chatView .chDiff .d{background:var(--err-bg);color:var(--err)}',
+    '#chatView .chDiff .h{color:var(--info)}#chatView .chDiff .f{color:var(--text-3)}',
+    '#chatView .chAppr{border:1px solid var(--warn-line);background:var(--warn-bg);border-radius:12px}',
+    // مربّع الإدخال العائم والسطر الهادئ تحته
+    '#chatView .chBox{background:var(--card);border:1px solid var(--border);border-radius:var(--r-composer);box-shadow:var(--shadow)}',
+    '#chatView .chBox:focus-within{border-color:var(--border-2)}',
+    '#chatView .chInput{flex:1;min-width:0;background:transparent;resize:none;outline:none;border:0;padding:5px 6px;font-size:14.5px;line-height:1.6;max-height:40vh;color:var(--text)}',
+    '#chatView .chInput::placeholder{color:var(--text-3)}',
+    '#chatView .chPlus{font-size:20px;font-weight:400}',
+    '#chatView .chSend{width:32px;height:32px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:700;flex:none;display:flex;align-items:center;justify-content:center;transition:background .12s}',
+    '#chatView .chSend:hover{background:var(--accent-2)}',
+    '#chatView .chSend.stop{background:var(--text);color:var(--bg)}',
+    '#chatView .chBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 6px 0;font-size:12px;color:var(--text-2)}',
+    '#chatView .chPick{background:transparent;border:0;outline:0;color:var(--text-2);font-size:12px;padding:4px 6px;border-radius:8px;cursor:pointer;max-width:190px}',
+    '#chatView .chPick:hover{background:var(--surface);color:var(--text)}',
+    '#chatView input.chPick{border:1px solid var(--border);cursor:text;max-width:none}',
+    '#chatView #chModal>div{border-radius:var(--r-card)}',
+  ].join('');
   document.head.appendChild(style);
 
   // ── أدوات العرض ─────────────────────────────────────────────────────────────
@@ -114,24 +235,22 @@
     const x = m.meta || {};
     if (m.sender !== 'assistant' || !x.provider) return '';
     const u = x.usage || {}, tok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-    const st = { stopped: '<span style="color:#fbbf24">⏹ أُوقف</span>', error: '<span style="color:#f87171">⚠️ خطأ</span>',
-                 interrupted: '<span style="color:#fbbf24">انقطع</span>', streaming: '…' }[x.status] || '';
-    return '<span class="text-slate-500 mono" dir="ltr">' + e(x.account && !['cli:default', 'api:anthropic'].includes(x.account) ? x.account_label || x.account : PROVIDER_LABEL[x.provider] || x.provider) + ' · ' + e(x.real_model || x.model || '') +
+    const st = { stopped: '<span style="color:var(--warn)">⏹ أُوقف</span>', error: '<span style="color:var(--err)">⚠️ خطأ</span>',
+                 interrupted: '<span style="color:var(--warn)">انقطع</span>', streaming: '…' }[x.status] || '';
+    return '<span class="mono" dir="ltr">' + e(x.account && !['cli:default', 'api:anthropic'].includes(x.account) ? x.account_label || x.account : PROVIDER_LABEL[x.provider] || x.provider) + ' · ' + e(x.real_model || x.model || '') +
       (x.effort ? ' · ' + e(x.effort) : '') + (tok ? ' · ' + tok.toLocaleString() + '↓ ' + (u.output_tokens || 0).toLocaleString() + '↑' : '') +
       (x.duration_s ? ' · ' + x.duration_s + 's' : '') + '</span> ' + st;
   }
   const TOOL_ICON = { read_file: '📄', list_dir: '📁', grep_search: '🔍', git_readonly: '🌿', write_file: '📝', edit_file: '✏️', run_command: '⌨️',
     Read: '📄', Glob: '📁', Grep: '🔍', Write: '📝', Edit: '✏️', NotebookEdit: '📓', Bash: '⌨️', WebSearch: '🌐', WebFetch: '🌐' };
-  // أدوات Claude Code (وضع CLI) تُعدّ في الملخص مع نظيراتها في وضع API
-  const TOOL_KIND = { Read: 'read_file', Glob: 'list_dir', Grep: 'grep_search', Write: 'write_file', Edit: 'edit_file', NotebookEdit: 'edit_file', Bash: 'run_command' };
   const APPROVAL_LABEL = { approved: '✓ بموافقتك', rejected: '✕ رفضتَه', timeout: '⌛ انتهت المهلة', cancelled: '⏹ أُلغي', auto: '⚡ تلقائي' };
   function udiffHtml(d) {
-    return '<div class="chDiff mono text-xs rounded border border-slate-800 my-1" dir="ltr" style="max-height:320px;overflow:auto;background:#020617">' +
+    return '<div class="chDiff mono text-xs rounded border border-slate-800 my-1" dir="ltr" style="max-height:320px;overflow:auto">' +
       String(d || '').replace(/\n$/, '').split('\n').map(l => '<div class="' + (l.startsWith('+++') || l.startsWith('---') ? 'f' : l.startsWith('@@') ? 'h' :
         l.startsWith('+') ? 'a' : l.startsWith('-') ? 'd' : '') + '">' + (e(l) || ' ') + '</div>').join('') + '</div>';
   }
   function cmdHtml(c) {
-    return '<div class="mono text-xs rounded border border-slate-800 my-1 p-2" dir="ltr" style="background:#020617;white-space:pre-wrap;word-break:break-all">$ ' + e(c.command || '') +
+    return '<div class="mono text-xs rounded border border-slate-800 my-1 p-2" dir="ltr" style="background:var(--sunken);white-space:pre-wrap;word-break:break-all">$ ' + e(c.command || '') +
       '</div><div class="text-slate-500 text-xs" dir="auto">' + e(envLabel(c.env)) + ' · <span class="mono" dir="ltr">' + e(c.cwd || c.root || '') + '</span>' +
       (c.timeout_s ? ' · مهلة ' + c.timeout_s + 'ث' : '') + '</div>';
   }
@@ -140,45 +259,46 @@
     const row = '<span>' + st + '</span><span>' + (TOOL_ICON[c.name] || '🔧') + '</span>' +
       '<span class="mono text-slate-400" dir="ltr">' + e(c.name) + '</span><span class="tg mono truncate" dir="ltr" style="max-width:420px">' + e(c.target || '') + '</span>' +
       (c.approval && c.approval !== 'auto' ? '<span class="text-slate-500">' + e(APPROVAL_LABEL[c.approval] || c.approval) + '</span>' : '') +
-      '<span class="inf" dir="auto"' + (c.ok === false ? ' style="color:#fca5a5"' : '') + '>' + e(c.info || '') + '</span>';
-    if (c.diff || c.command) return '<details data-tid="' + e(c.id || '') + '"><summary class="chTlRow">' + row + ' <span class="text-slate-500">▾</span></summary>' +
+      '<span class="inf" dir="auto"' + (c.ok === false ? ' style="color:var(--err)"' : '') + '>' + e(c.info || '') + '</span>';
+    if (c.diff || c.command) return '<details data-tid="' + e(c.id || '') + '"><summary class="chTlRow">' + row + ' <span class="chChev"></span></summary>' +
       (c.diff ? udiffHtml(c.diff) : cmdHtml(c)) + '</details>';
     return '<div class="chTlRow" data-tid="' + e(c.id || '') + '">' + row + '</div>';
   }
-  function toolSummary(calls) {
-    const n = {}; calls.forEach(c => { const k = TOOL_KIND[c.name] || c.name; n[k] = (n[k] || 0) + 1; });
-    const bits = [];
-    if (n.read_file) bits.push('📄 قرأ ' + n.read_file + (n.read_file === 1 ? ' ملفاً' : ' ملفات'));
-    if (n.list_dir) bits.push('📁 ' + n.list_dir + ' استعراض');
-    if (n.grep_search) bits.push('🔍 ' + n.grep_search + ' بحث');
-    if (n.git_readonly) bits.push('🌿 git ×' + n.git_readonly);
-    const ed = (n.write_file || 0) + (n.edit_file || 0);
-    if (ed) bits.push('✏️ ' + ed + ' تعديل');
-    if (n.run_command) bits.push('⌨️ ' + n.run_command + (n.run_command === 1 ? ' أمر' : ' أوامر'));
-    const web = (n.WebSearch || 0) + (n.WebFetch || 0);
-    if (web) bits.push('🌐 ' + web + ' ويب');
-    const bad = calls.filter(c => c.ok === false).length;
-    return '🔧 ' + (bits.join(' · ') || 'أدوات') + (bad ? ' · ⚠️ ' + bad + ' رُفض/فشل' : '');
+  const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(t / 60)).padStart(2, '0') + 'm ' + String(t % 60).padStart(2, '0') + 's'; };
+  function toolNames(calls) {
+    const n = new Map(); calls.forEach(c => n.set(c.name, (n.get(c.name) || 0) + 1));
+    return Array.from(n, ([k, v]) => k + (v > 1 ? ' ×' + v : '')).join(' · ');
+  }
+  // سطر واحد مدمج يتوسّع: «Running <أداة> 00m 12s» أثناء التشغيل (بعدّاد حي)، ثم «Used tool <أداة>» أو «Used N tools»
+  function toolLine(calls) {
+    const wait = calls.find(c => c.pending && c.awaiting), run = calls.find(c => c.pending && !c.awaiting), cur = wait || run;
+    const bad = calls.filter(c => c.ok === false).length, one = calls.length === 1 ? calls[0] : null, shown = cur || one;
+    const label = wait ? 'Waiting for approval' : run ? 'Running' : one ? 'Used tool' : 'Used ' + calls.length + ' tools';
+    return '<span class="chDotS ' + (wait ? 'wait' : run ? 'run' : bad ? 'bad' : 'ok') + '"></span><span class="chTlName" dir="ltr">' + label + '</span>' +
+      '<span class="chTlSub mono" dir="ltr">' + e(shown ? shown.name + (shown.target ? ' ' + shown.target : '') : toolNames(calls)) + '</span>' +
+      (cur && cur.t0 ? '<span class="chTlTime mono" dir="ltr" data-t0="' + cur.t0 + '">' + clock(Date.now() - cur.t0) + '</span>' : '') +
+      (bad && !cur ? '<span dir="ltr" style="color:var(--err)">' + bad + ' failed</span>' : '') + '<span class="chChev"></span>';
   }
   function toolsHtml(calls, limit, open) {
-    if (!calls || !calls.length) return limit ? '<div class="text-xs text-amber-300 my-1">⚠️ بلغ سقف جولات الأدوات؛ الرد مبني على ما جُمع حتى السقف.</div>' : '';
-    return '<details class="chTl rounded-lg border my-2 text-xs" style="border-color:#334155;background:#0b1220"' + (open ? ' open' : '') + '>' +
-      '<summary class="cursor-pointer px-3 py-1.5 text-slate-300">' + toolSummary(calls) + ' <span class="text-slate-500">▾</span></summary>' +
-      '<div class="chTlList px-3 pb-2">' + calls.map(toolRow).join('') + '</div></details>' +
-      (limit ? '<div class="text-xs text-amber-300 my-1">⚠️ بلغ سقف جولات الأدوات؛ الرد مبني على ما جُمع حتى السقف.</div>' : '');
+    const lim = limit ? '<div class="text-xs my-1" style="color:var(--warn)">بلغ سقف جولات الأدوات؛ الرد مبني على ما جُمع حتى السقف.</div>' : '';
+    if (!calls || !calls.length) return lim;
+    return '<details class="chTl"' + (open ? ' open' : '') + '><summary>' + toolLine(calls) + '</summary>' +
+      '<div class="chTlList">' + calls.map(toolRow).join('') + '</div></details>' + lim;
   }
+  // رسالة المستخدم الطويلة تُطوى («Show more»)؛ رد الوكيل بلا فقاعة، وتحته سطر هادئ: الوقت والموديل والاستهلاك وشارة النقطة
+  const LONG_CHARS = 900, LONG_LINES = 12;
+  const isLong = t => (t || '').length > LONG_CHARS || (t || '').split('\n').length > LONG_LINES;
   function msgHtml(m) {
     const me = m.sender === 'human' || m.sender === 'user';
     const x = m.meta || {}, apiTools = !me && (x.tool_calls || []).length;
     const blocks = m.blocks && apiTools ? m.blocks.filter(b => b.type !== 'tool_use' && b.type !== 'tool_result') : m.blocks;
     const body = (apiTools || x.tool_limit ? toolsHtml(x.tool_calls, x.tool_limit) : '') +
       (blocks ? H().renderBlocks(blocks, m.attachments) : '<div class="md" dir="auto" style="word-break:break-word">' + md(m.text || '') + '</div>');
-    const err = m.meta && m.meta.error ? '<div class="text-xs mt-2 rounded border border-red-900 bg-red-950 text-red-200 p-2" dir="auto">' + e(m.meta.error) + '</div>' : '';
-    return '<div class="chMsg group ' + (me ? 'rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3' : 'px-1') + '" data-id="' + e(m.id) + '">' +
-      '<div class="text-xs mb-1 flex items-center gap-2 flex-wrap"><span class="font-bold" style="color:' + (me ? '#93c5fd' : ORANGE) + '">' + (me ? 'أنا' : isClaude(x.provider) ? 'Claude' : '<span dir="ltr">' + e(modelName(x.real_model || x.model)) + '</span>') + '</span>' +
-      '<span class="text-slate-600" dir="ltr">' + e(H().fmt(m.created_at)) + '</span>' + metaLine(m) +
-      '<button class="chCopyMsg opacity-0 group-hover:opacity-100 mr-auto text-slate-500 hover:text-slate-200" title="نسخ الرسالة">⧉</button></div>' +
-      body + err + '</div>';
+    const err = x.error ? '<div class="text-xs mt-2 rounded-lg p-2" dir="auto" style="background:var(--err-bg);color:var(--err);border:1px solid var(--err-line)">' + e(x.error) + '</div>' : '';
+    return '<div class="chMsg ' + (me ? 'chUser' : 'chBot') + '" data-id="' + e(m.id) + '">' +
+      (me && isLong(m.text) ? '<div class="chClamp">' + body + '</div><button class="chMore" dir="ltr" aria-expanded="false">Show more</button>' : body) + err +
+      '<div class="chMeta"><span dir="ltr">' + e(H().fmt(m.created_at)) + '</span>' + metaLine(m) + (window.HubAgent ? window.HubAgent.badges(m) : '') +
+      '<button class="chCopyMsg" title="نسخ الرسالة" aria-label="نسخ الرسالة">⧉</button></div></div>';
   }
   const RETRYABLE = ['stopped', 'error', 'interrupted'], CONTINUABLE = ['stopped', 'interrupted'];
   function paintActions() {
@@ -193,13 +313,17 @@
     d.className = 'chActs flex gap-2 mt-2 text-xs';
     d.innerHTML = '<button class="chRetry btn bg-slate-800 hover:bg-slate-700" title="رد جديد لرسالتك نفسها (يحل محل هذا الرد)">↻ إعادة المحاولة</button>' +
       (canCont ? '<button class="chCont btn text-slate-950" style="background:' + ORANGE + '" title="يكمل الرد من حيث توقف داخل الفقاعة نفسها">▶ استئناف</button>' : '') +
-      '<span class="text-slate-500 self-center">' + ({ stopped: 'أُوقف هذا الرد', error: 'فشل هذا الرد', interrupted: 'انقطع هذا الرد (أُعيد تشغيل اللوحة)' }[x.status]) + '</span>';
+      '<span class="self-center" style="color:var(--text-3)">' + ({ stopped: 'أُوقف هذا الرد', error: 'فشل هذا الرد', interrupted: 'انقطع هذا الرد (أُعيد تشغيل اللوحة)' }[x.status]) + '</span>';
     node.appendChild(d);
     d.querySelector('.chRetry').onclick = () => streamAction('retry');
     const c = d.querySelector('.chCont'); if (c) c.onclick = () => streamAction('continue');
   }
   function bindMsgs(scope) {
     addCopyButtons(scope);
+    scope.querySelectorAll('.chMore').forEach(b => b.onclick = () => {
+      const open = b.previousElementSibling.classList.toggle('chClamp') === false;
+      b.textContent = open ? 'Show less' : 'Show more'; b.setAttribute('aria-expanded', String(open));
+    });
     scope.querySelectorAll('.chCopyMsg').forEach(b => b.onclick = () => {
       const id = b.closest('.chMsg').dataset.id, m = C.conv && C.conv.messages.find(x => x.id === id);
       if (m) H().copy(m.text || '', 'الرسالة');
@@ -212,25 +336,44 @@
     const url = '/api/archive/conversations?limit=200&q=' + encodeURIComponent(C.q) + '&project=' + encodeURIComponent(C.project) + '&origin=' + C.scope;
     let r; try { r = await api('GET', url); } catch (err) { toast(err.message, 'err'); return; }
     if (seq !== C.seq) return;
-    C.list = r.items;
-    const running = new Set((C.cfg && C.cfg.running) || []);
-    const pend = new Set(C.proposals.map(p => p.conversation_uuid));
-    el('chList').innerHTML = r.items.length ? r.items.map(c =>
-      '<button data-c="' + e(c.uuid) + '" class="chItem block w-full text-right px-3 py-2 border-b border-slate-900 hover:bg-slate-900' + (C.conv && C.conv.uuid === c.uuid ? ' bg-slate-900' : '') + '">' +
-        '<div class="text-sm text-slate-100 truncate" dir="auto">' + (running.has(c.uuid) ? '⏳ ' : '') + (pend.has(c.uuid) ? '🧠 ' : '') + (c.origin === 'hub' ? '' : '🗄 ') + e(c.name || '(بلا عنوان)') + '</div>' +
-        '<div class="text-[11px] text-slate-500 flex gap-2"><span class="truncate" dir="auto">' + e(c.project_name) + '</span><span class="mr-auto shrink-0" dir="ltr">' + e(H().fmt(c.updated_at)) + '</span></div>' +
-        (c.snippet ? '<div class="text-[11px] text-slate-400 truncate" dir="auto">' + e(c.snippet) + '</div>' : '') + '</button>').join('')
-      : '<div class="p-6 text-center text-slate-500 text-sm">' + (C.q ? 'لا نتائج.' : 'لا محادثات بعد. ابدأ واحدة جديدة.') + '</div>';
+    C.list = r.items; paintList();
+  }
+  // المشاريع (الأحدث نشاطاً أولاً) وبداخل كل مشروع محادثاته: العنصر المفتوح pill ناعم، والمحادثة التي تُولَّد الآن نقطة صفراء
+  const GROUP_PAGE = 6;
+  try { C.shut = new Set(JSON.parse(LS.get('nawa.groups.shut', '[]'))); } catch (err) { C.shut = new Set(); }
+  function paintList() {
+    const running = new Set((C.cfg && C.cfg.running) || []), pend = new Set(C.proposals.map(p => p.conversation_uuid));
+    const groups = new Map(), cur = C.conv && C.conv.uuid;
+    C.list.forEach(c => {
+      const k = c.project_uuid || '';
+      if (!groups.has(k)) groups.set(k, { id: k, name: k ? (c.project_name || '(بلا اسم)') : 'محادثات عامة', items: [] });
+      groups.get(k).items.push(c);
+    });
+    const item = c => '<button data-c="' + e(c.uuid) + '" class="chItem' + (cur === c.uuid ? ' on' : '') + '" title="' + e(c.name || '') + '"' + (cur === c.uuid ? ' aria-current="true"' : '') + '>' +
+      '<span class="chDot' + (running.has(c.uuid) ? ' busy' : '') + '"' + (running.has(c.uuid) ? ' title="يُولَّد الآن"' : '') + '></span>' +
+      '<span class="nm" dir="auto">' + e(c.name || '(بلا عنوان)') + '</span>' +
+      (pend.has(c.uuid) ? '<span class="tg" title="اقتراح ذاكرة بانتظار المراجعة">🧠</span>' : '') + (c.origin === 'hub' ? '' : '<span class="tg">أرشيف</span>') + '</button>' +
+      (c.snippet ? '<div class="chSnip truncate" dir="auto">' + e(c.snippet) + '</div>' : '');
+    el('chList').innerHTML = C.list.length ? Array.from(groups.values()).map(g => {
+      const shut = C.shut.has(g.id) && !C.q, all = !!C.q || C.wide.has(g.id) || g.items.length <= GROUP_PAGE + 1;
+      const rows = shut ? [] : all ? g.items : g.items.slice(0, GROUP_PAGE).concat(g.items.slice(GROUP_PAGE).filter(c => c.uuid === cur));
+      return '<div class="chGrpRow"><button class="chGrp" data-g="' + e(g.id) + '" aria-expanded="' + !shut + '"><span class="chChev' + (shut ? '' : ' dn') + '"></span>' +
+        '<span class="truncate" dir="auto">' + e(g.name) + '</span><span class="chGrpN">' + g.items.length + '</span></button>' +
+        '<button class="chGrpAdd ibtn" data-n="' + e(g.id) + '" title="محادثة جديدة في هذا المشروع" aria-label="محادثة جديدة في هذا المشروع">+</button></div>' +
+        rows.map(item).join('') + (!shut && !all ? '<button class="chMoreG" data-w="' + e(g.id) + '">عرض الكل (' + g.items.length + ')</button>' : '');
+    }).join('') : '<div class="p-6 text-center text-sm" style="color:var(--text-3)">' + (C.q ? 'لا نتائج.' : 'لا محادثات بعد. ابدأ واحدة جديدة.') + '</div>';
     root.querySelectorAll('.chItem').forEach(b => b.onclick = () => openConv(b.dataset.c));
+    root.querySelectorAll('.chGrp').forEach(b => b.onclick = () => {
+      if (!C.shut.delete(b.dataset.g)) C.shut.add(b.dataset.g);
+      LS.set('nawa.groups.shut', JSON.stringify(Array.from(C.shut))); paintList();
+    });
+    root.querySelectorAll('.chGrpAdd').forEach(b => b.onclick = () => newChat(b.dataset.n));
+    root.querySelectorAll('.chMoreG').forEach(b => b.onclick = () => { C.wide.add(b.dataset.w); paintList(); });
   }
   async function loadProjects() {
     const ps = await api('GET', '/api/archive/projects');
     const real = ps.filter(p => !p.virtual);
-    const opts = '<option value="">محادثة عامة (بلا مشروع)</option>' + real.map(p => '<option value="' + e(p.uuid) + '">' + e(p.name || '(بلا اسم)') + '</option>').join('');
-    el('chProject').innerHTML = opts;
-    el('chFilterProject').innerHTML = '<option value="">كل المشاريع</option><option value="general">محادثات عامة</option>' +
-      real.map(p => '<option value="' + e(p.uuid) + '">' + e(p.name || '(بلا اسم)') + '</option>').join('');
-    el('chFilterProject').value = C.project;
+    el('chProject').innerHTML = '<option value="">عام (بلا مشروع)</option>' + real.map(p => '<option value="' + e(p.uuid) + '">' + e(p.name || '(بلا اسم)') + '</option>').join('');
     C.projects = real;
   }
   const projName = uid => { const p = (C.projects || []).find(x => x.uuid === uid); return p ? p.name : 'محادثة عامة'; };
@@ -247,8 +390,11 @@
     el('chEffort').innerHTML = cfg.efforts.map(x => '<option value="' + x + '">تفكير: ' + x + '</option>').join('');
     el('chEffort').value = effort;
     const draft = C.wsDraft || {};
-    const ws = (src && src.ws) || { env: draft.env, root: draft.root, permission: src ? null : draft.permission };
+    const ws = (src && src.ws) || { env: draft.env, root: draft.root, permission: src ? null : draft.permission, agent_mode: src ? null : draft.agent_mode };
     C.ws = { env: ws.env || st.api_env || 'wsl', root: ws.root || st.api_tools_root, permission: ws.permission || st.api_permission || 'read' };
+    // وضع الوكيل: المحفوظ في المحادثة كما هو؛ والمحادثة الجديدة تبدأ بالافتراضي من الإعدادات. غيابه = بلا وضع (المحادثات القديمة لا يُكتب لها)
+    const mode = ws.agent_mode != null ? ws.agent_mode : (src ? null : st.agent_mode || null);
+    if (mode != null) C.ws.agent_mode = mode;
     if (src && src.ws == null && src.tools != null && provider !== 'cli') C.ws.permission = src.tools ? 'read' : 'off';
     paintTools(); paintUsage();
   }
@@ -260,6 +406,10 @@
       return rows.length ? '<optgroup label="' + e(PROVIDER_LABEL[pv]) + '">' + rows.map(a => '<option value="' + e(a.ref) + '">' + e(a.label) + (a.ready ? '' : ' (غير جاهز)') + '</option>').join('') + '</optgroup>' : '';
     }).join('') + '<option value="__manage">＋ إضافة وإدارة الحسابات…</option>';
     s.value = C.account;
+    const a = curAccount() || {};            // بطاقة الحساب أسفل الشريط الجانبي
+    el('chAccName').textContent = a.label || PROVIDER_LABEL[C.provider] || C.provider;
+    el('chAccSub').textContent = (PROVIDER_LABEL[C.provider] || C.provider) + (a.ready === false ? ' · غير جاهز' : '');
+    el('chAccDot').className = 'chDot ' + (a.ready === false ? 'off' : 'ok');
   }
   // نماذج Claude قائمة قصيرة + اسم مخصص؛ وغيرها خانة بحث تكمل من قائمة الحساب (قد تبلغ المئات)
   function paintModels(model) {
@@ -281,40 +431,26 @@
     try { C.modelLists[acc.ref] = (await api('GET', '/api/providers/accounts/' + encodeURIComponent(acc.ref) + '/models')).models; put(C.modelLists[acc.ref]); }
     catch (err) { /* الاسم يُكتب يدوياً؛ وسبب الفشل يظهر في فحص الحساب */ }
   }
-  const PERM_LABEL = { off: '🚫 بدون أدوات', read: '👁 قراءة فقط', ask: '✋ اسأل قبل التنفيذ', auto: '⚡ تلقائي' };
-  const PERM_TITLE = { off: 'محادثة عادية بلا أدوات مشروع',
-    read: 'read_file · list_dir · grep_search · git_readonly فقط؛ لا تُعرَّف أي أداة كتابة أو تنفيذ',
-    ask: 'يضيف write_file · edit_file · run_command؛ كل تنفيذ يتوقف حتى توافق أو ترفض',
-    auto: 'ينفّذ التعديلات والأوامر تلقائياً داخل المجلد (git push وذكر الملفات الحساسة يطلبان موافقتك دائماً). للمشاريع الموثوقة فقط' };
-  const PERM_TITLE_CLI = { off: 'Claude CLI بلا أدوات (‎--tools ""‎) — دردشة صافية',
-    read: 'Read · Grep · Glob · WebSearch · WebFetch فقط؛ لا تعديل ملفات ولا Bash',
-    ask: 'أدوات Claude Code الكاملة (Edit · Write · Bash…)؛ كل تعديل أو أمر يظهر في بطاقة موافقة وينتظر قرارك',
-    auto: 'أدوات Claude Code الكاملة تُنفَّذ تلقائياً داخل المجلد: التخريبي (rm -rf / · git reset --hard · push --force) مرفوض، ' +
-      'و git push وذكر الملفات الحساسة يطلبان موافقتك، والتعديل خارج المجلد مرفوض. شبكة أمان لا صندوق رمل: للمشاريع الموثوقة فقط' };
+  const PERM_LABEL = { off: 'بدون أدوات', read: 'قراءة فقط', ask: 'اسأل قبل التنفيذ', auto: 'تلقائي' };
   const envLabel = id => { const x = ((C.cfg && C.cfg.api_tools && C.cfg.api_tools.envs) || []).find(v => v.id === id); return x ? x.label : (id || ''); };
   function paintTools() {
     const api = C.provider !== 'cli', info = (C.cfg && C.cfg.api_tools) || {}, ws = C.ws || {};
-    // API و CLI: المجلد ومستوى الصلاحية (مساحة عمل واحدة للمحادثة) · البيئة WSL/Windows لـ API وحده
-    el('chTools').classList.add('hidden'); el('chWsSide').classList.remove('hidden'); el('chPerm').classList.remove('hidden');
+    // مساحة عمل واحدة للمحادثة: المجلد ووضع الوكيل لكل المزوّدين · البيئة WSL/Windows لـ API وحده
     el('chEnv').classList.toggle('hidden', !api);
-    const perms = info.permissions || ['off', 'read', 'ask', 'auto'];
-    const p = el('chPerm');
-    p.innerHTML = perms.map(k => '<option value="' + k + '">' + PERM_LABEL[k] + '</option>').join('');
-    p.value = ws.permission || 'read'; p.title = (api ? PERM_TITLE : PERM_TITLE_CLI)[p.value] || '';
-    p.style.background = { auto: '#7f1d1d', ask: '#78350f', read: '#064e3b' }[p.value] || ''; p.style.color = p.value === 'off' ? '' : '#f8fafc';
+    if (window.HubAgent) window.HubAgent.modes(el('agModeBar'), ws, C.provider);
     const envs = info.envs || [{ id: 'wsl', label: 'WSL (Linux)' }, { id: 'windows', label: 'Windows (This computer)' }];
-    el('chEnv').innerHTML = envs.map(v => '<option value="' + v.id + '">' + (v.id === 'wsl' ? '🐧 ' : '🪟 ') + e(v.label) + '</option>').join('');
+    el('chEnv').innerHTML = envs.map(v => '<option value="' + v.id + '">' + e(v.label) + '</option>').join('');
     el('chEnv').value = ws.env || 'wsl';
     const folders = info.folders || [];
     const list = folders.some(f => f.path === ws.root) || !ws.root ? folders : folders.concat([{ path: ws.root, exists: false, missing: true }]);
-    el('chFolder').innerHTML = list.map(f => '<option value="' + e(f.path) + '">📁 ' + e(f.path) + (f.exists ? '' : ' ✗') + '</option>').join('') +
-      '<option value="__add">＋ إضافة مجلد…</option>' + (list.length > 1 ? '<option value="__del">🗑 إزالة المجلد الحالي من القائمة</option>' : '');
+    el('chFolder').innerHTML = list.map(f => '<option value="' + e(f.path) + '">' + e(f.path) + (f.exists ? '' : ' ✗') + '</option>').join('') +
+      '<option value="__add">＋ إضافة مجلد…</option>' + (list.length > 1 ? '<option value="__del">إزالة المجلد الحالي من القائمة</option>' : '');
     el('chFolder').value = ws.root || '';
     const cur = list.find(f => f.path === ws.root), off = ws.permission === 'off';
     const warn = !cur ? '' : cur.missing ? 'المجلد ليس في القائمة' : !cur.exists ? 'المجلد غير موجود' :
       (api && ws.env === 'windows' && !cur.windows_ok ? 'بيئة Windows تتطلب مجلداً على قرص ويندوز' : '');
     el('chFolderWarn').textContent = warn ? '⚠️ ' + warn : ''; el('chFolderWarn').classList.toggle('hidden', !warn || off);
-    el('chFolder').style.borderColor = warn && !off ? '#b91c1c' : '';
+    el('chFolder').style.color = warn && !off ? 'var(--err)' : '';
     el('chWsSide').style.opacity = off ? '.55' : '';
   }
   const defaultTools = pv => { const st = C.cfg.settings; return pv !== 'cli' ? st.api_permission !== 'off' : !!st.tools; };
@@ -329,13 +465,14 @@
     }
   }
   try { C.wsDraft = JSON.parse(sessionStorage.getItem('chWsDraft') || 'null'); } catch (err) { C.wsDraft = null; }
-  el('chPerm').onchange = () => {
-    const v = el('chPerm').value;
-    if (v === 'auto' && !confirm('⚠️ وضع «تلقائي» ينفّذ التعديلات والأوامر داخل المجلد دون أن يسألك (عدا git push وذكر الملفات الحساسة)' +
-      (C.provider === 'cli' ? '،\nبأدوات Claude Code الكاملة (Bash · Edit · Write) وبصلاحيات مستخدمك في WSL — شبكة أمان لا صندوق رمل' : '') +
-      '.\nاستعمله في المشاريع الموثوقة فقط. متابعة؟')) { paintTools(); return; }
-    saveWs({ permission: v });
-  };
+  // تغيير الوضع أو Auto من منتقي agent.js: التنفيذ التلقائي يُؤكَّد صراحةً قبل حفظه
+  function pickMode(patch) {
+    if (patch.permission === 'auto' && (C.ws || {}).permission !== 'auto' &&
+      !confirm('⚠️ «Auto» ينفّذ التعديلات والأوامر داخل المجلد دون أن يسألك (عدا git push وذكر الملفات الحساسة)' +
+        (C.provider === 'cli' ? '،\nبأدوات Claude Code الكاملة (Bash · Edit · Write) وبصلاحيات مستخدمك في WSL — شبكة أمان لا صندوق رمل' : '') +
+        '.\nاستعمله في المشاريع الموثوقة فقط. متابعة؟')) { paintTools(); return; }
+    saveWs(patch);
+  }
   el('chEnv').onchange = () => saveWs({ env: el('chEnv').value });
   el('chFolder').onchange = async () => {
     const v = el('chFolder').value, cur = (C.ws || {}).root;
@@ -375,12 +512,13 @@
   // ── فتح محادثة ───────────────────────────────────────────────────────────────
   function newChat(project) {
     if (C.streaming) { toast('أوقف التوليد أو انتظره أولاً', 'warn'); return; }
-    if (C.wsDraft) C.wsDraft.permission = null;          // محادثة جديدة ⇒ الصلاحية الافتراضية (قراءة فقط)
+    if (C.wsDraft) { C.wsDraft.permission = null; delete C.wsDraft.agent_mode; }          // محادثة جديدة ⇒ الصلاحية والوضع الافتراضيان
     C.conv = null; C.atts = []; C.draftProject = project != null ? project : (C.project && C.project !== 'general' ? C.project : C.draftProject || '');
-    el('chMsgs').innerHTML = '<div class="text-center text-slate-500 py-16"><div class="text-4xl mb-3">💬</div><div class="text-lg text-slate-300 mb-1">بماذا نبدأ؟</div>' +
+    el('chMsgs').innerHTML = '<div class="text-center py-16" style="color:var(--text-3)"><div class="text-2xl font-semibold mb-2" style="color:var(--text)">بماذا نبدأ؟</div>' +
       '<div class="text-sm">يُحقن تلقائياً: الذاكرة العامة وذاكرة الحساب + تعليمات المشروع وذاكرته وملفات معرفته.</div></div>';
     el('chTitle').textContent = 'محادثة جديدة'; el('chDelete').classList.add('hidden'); el('chExtract').classList.add('hidden');
     el('chProject').value = C.draftProject; paintHeader(); paintControls(null); paintAtts(); paintBanner(); loadList();
+    notify('conversation', null);
     el('chInput').focus();
   }
   async function openConv(uuid) {
@@ -397,23 +535,22 @@
     paintControls({ provider: c.provider, account: c.account, model: c.model, effort: c.effort, ws: c.workspace || null });
     C.shownFrom = Math.max(0, c.messages.length - PAGE);
     paintMessages(); toBottom(); paintHeader(); paintAtts(); loadList(); paintBanner();
+    notify('conversation', c);
     if (running) attachLive(uuid, 0);
   }
   function paintMessages() {
     const c = C.conv, box = el('chMsgs');
-    const older = C.shownFrom > 0 ? '<div class="text-center"><button id="chOlder" class="btn bg-slate-800 hover:bg-slate-700 text-xs">عرض ' + Math.min(PAGE, C.shownFrom) + ' رسالة أقدم (' + C.shownFrom + ' مخفية)</button></div>' : '';
-    const origin = c.origin !== 'hub' ? '<div class="text-xs text-slate-500 text-center">🗄 محادثة من أرشيف Claude Desktop — أكمِلها من الأسفل؛ تاريخها كله يُمرَّر للنموذج.</div>' : '';
+    const older = C.shownFrom > 0 ? '<div class="text-center"><button id="chOlder" class="chQuiet">عرض ' + Math.min(PAGE, C.shownFrom) + ' رسالة أقدم (' + C.shownFrom + ' مخفية)</button></div>' : '';
+    const origin = c.origin !== 'hub' ? '<div class="text-xs text-center" style="color:var(--text-3)">محادثة من أرشيف Claude Desktop — أكمِلها من الأسفل؛ تاريخها كله يُمرَّر للنموذج.</div>' : '';
     box.innerHTML = origin + older + c.messages.slice(C.shownFrom).map(msgHtml).join('') +
-      (c.messages.length ? '' : '<div class="text-center text-slate-500 py-16">لا رسائل بعد.</div>');
+      (c.messages.length ? '' : '<div class="text-center py-16" style="color:var(--text-3)">لا رسائل بعد.</div>');
     bindMsgs(box); paintActions();
     const o = el('chOlder');
     if (o) o.onclick = () => { const s = el('chScroll'), h = s.scrollHeight; C.shownFrom = Math.max(0, C.shownFrom - PAGE); paintMessages(); s.scrollTop = s.scrollHeight - h; };
   }
   async function paintHeader() {
-    const puid = C.conv ? C.conv.project_uuid : el('chProject').value;
-    el('chProjChip').textContent = '📁 ' + (C.conv ? (C.conv.project_name || 'محادثة عامة') : projName(puid));
     const b = el('chCtx');
-    if (!C.conv || !C.conv.messages.length) { b.textContent = '🧩 السياق يُحقن عند أول رسالة'; b.dataset.ready = ''; return; }
+    if (!C.conv || !C.conv.messages.length) { b.textContent = 'يُحقن عند أول رسالة'; b.dataset.ready = ''; return; }
     try {
       const ctx = await api('GET', '/api/chat/conversations/' + encodeURIComponent(C.conv.uuid) + '/context');
       const p = ctx.parts, bits = [];
@@ -422,13 +559,14 @@
       if (p.project_memory || p.project_memory_files) bits.push('ذاكرة المشروع');
       if (p.knowledge_files) bits.push(p.knowledge_files + ' ملف معرفة');
       if (p.knowledge_omitted.length) bits.push(p.knowledge_omitted.length + ' لم يُحقن');
-      b.textContent = '🧩 ' + (bits.join(' · ') || 'بلا سياق') + ' · ' + Math.round(ctx.chars / 1000) + 'K';
+      b.textContent = (bits.join(' · ') || 'بلا سياق') + ' · ' + Math.round(ctx.chars / 1000) + 'K';
+      b.title = b.textContent + ' — انقر لعرض السياق المحقون';
       b.dataset.ready = '1';
-    } catch (err) { b.textContent = '🧩 —'; }
+    } catch (err) { b.textContent = '—'; }
   }
   el('chCtx').onclick = async () => {
     if (!C.conv || !el('chCtx').dataset.ready) { toast('يُبنى السياق عند أول رسالة في المحادثة', 'info'); return; }
-    const show = ctx => modal('🧩 السياق المحقون', '<div class="text-xs text-slate-400 mb-2">بُني ' + e(H().fmt(ctx.built_at)) + ' · ' + ctx.chars.toLocaleString() + ' محرفاً. ' +
+    const show = ctx => modal('السياق المحقون', '<div class="text-xs text-slate-400 mb-2">بُني ' + e(H().fmt(ctx.built_at)) + ' · ' + ctx.chars.toLocaleString() + ' محرفاً. ' +
         'يبقى ثابتاً طوال المحادثة (لصالح الكاش) حتى تحدّثه.</div>' +
         (ctx.parts.knowledge_omitted.length ? '<div class="text-xs text-amber-300 mb-2">لم يُحقن نصاً لكبره: ' + ctx.parts.knowledge_omitted.map(x => e(x.filename)).join('، ') +
           ' — رفع حد «ملفات المعرفة» من الإعدادات أو فعّل أدوات القراءة.</div>' : '') +
@@ -520,11 +658,14 @@
   function setStreaming(on) {
     C.streaming = on;
     const b = el('chSend');
-    b.textContent = on ? '⏹ إيقاف' : 'إرسال ↵';
-    b.style.background = on ? '#7f1d1d' : ORANGE; b.style.color = on ? '#fecaca' : '#0f172a';
-    clearInterval(C.timer);
-    if (on) { const t0 = Date.now(); C.timer = setInterval(() => { el('chStatus').textContent = 'يُولِّد… ' + Math.round((Date.now() - t0) / 1000) + 'ث'; }, 500); }
-    else { el('chStatus').textContent = ''; paintActions(); }
+    b.textContent = on ? '■' : '↑'; b.title = on ? 'إيقاف التوليد' : 'إرسال'; b.setAttribute('aria-label', b.title); b.classList.toggle('stop', on);
+    clearInterval(C.timer); clearInterval(C.tick);
+    if (on) {
+      const t0 = Date.now();
+      C.timer = setInterval(() => { el('chStatus').textContent = 'يُولِّد… ' + Math.round((Date.now() - t0) / 1000) + 'ث'; }, 500);
+      // العدّاد الحي لسطر الأداة الجارية (Running … 00m 12s)
+      C.tick = setInterval(() => root.querySelectorAll('.chTlTime[data-t0]').forEach(n => { n.textContent = clock(Date.now() - (+n.dataset.t0)); }), 1000);
+    } else { el('chStatus').textContent = ''; paintActions(); }
   }
   async function readSSE(resp, onEvent) {
     const reader = resp.body.getReader(), dec = new TextDecoder();
@@ -545,8 +686,8 @@
   // رسالة قيد البث: كتل حيّة تُستبدل بالعرض النهائي عند done
   function liveStart(convUuid) {
     const wrap = document.createElement('div');
-    wrap.className = 'chMsg px-1';
-    wrap.innerHTML = '<div class="text-xs mb-1 flex gap-2"><span class="chWho font-bold" style="color:' + ORANGE + '">' + (isClaude(C.provider) ? 'Claude' : '<span dir="ltr">' + e(modelName(currentModel())) + '</span>') + '</span><span class="chLiveStatus text-slate-500"></span></div><div class="chLiveBody caret"></div>';
+    wrap.className = 'chMsg chBot';
+    wrap.innerHTML = '<div class="chLiveBody caret"></div><div class="chMeta"><span class="chLiveStatus"></span></div>';
     el('chMsgs').appendChild(wrap);
     C.live = { conv: convUuid, wrap, body: wrap.querySelector('.chLiveBody'), blocks: [], raf: 0, closed: false };
     return C.live;
@@ -554,16 +695,16 @@
   function liveBlockEl(L, ev) {
     const t = ev.block.type, d = document.createElement('div');
     if (t === 'text') { d.className = 'md'; d.dir = 'auto'; d.style.wordBreak = 'break-word'; }
-    else if (t === 'thinking') d.innerHTML = '<details class="rounded-lg border my-2 text-sm" style="border-color:#334155;background:#0b1220"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">💭 <span class="lt">يفكّر…</span></summary><div class="px-3 pb-3 text-slate-400 whitespace-pre-wrap" dir="auto" style="font-size:13px;max-height:300px;overflow:auto"></div></details>';
+    else if (t === 'thinking') d.innerHTML = '<details class="chFold"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">💭 <span class="lt">يفكّر…</span></summary><div class="px-3 pb-3 text-slate-400 whitespace-pre-wrap" dir="auto" style="font-size:13px;max-height:300px;overflow:auto"></div></details>';
     else if (t === 'tool_use' && L.apiTools) return null;
-    else if (t === 'tool_use') d.innerHTML = '<details class="rounded-lg border my-2 text-sm" style="border-color:#334155;background:#0b1220"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">🔧 <span class="mono" dir="ltr">' + e(ev.block.name || 'أداة') + '</span> <span class="lt"></span></summary><pre class="mono text-xs p-3 whitespace-pre-wrap" dir="ltr" style="max-height:300px;overflow:auto"></pre></details>';
+    else if (t === 'tool_use') d.innerHTML = '<details class="chFold"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">🔧 <span class="mono" dir="ltr">' + e(ev.block.name || 'أداة') + '</span> <span class="lt"></span></summary><pre class="mono text-xs p-3 whitespace-pre-wrap" dir="ltr" style="max-height:300px;overflow:auto"></pre></details>';
     else return null;
     L.body.appendChild(d);
     return d;
   }
   function paintLiveTools(L) {
     if (!L.tools) return;
-    const d = L.toolsEl.querySelector('details.chTl'), open = d ? d.open : true;
+    const d = L.toolsEl.querySelector('details.chTl'), open = d ? d.open : false;
     L.toolsEl.innerHTML = toolsHtml(L.tools, false, open);
     if (nearBottom()) toBottom();
   }
@@ -571,16 +712,15 @@
   function approvalCard(L, ev) {
     const c = (L.tools || []).find(x => x.id === ev.tool_use_id); if (c) { c.awaiting = true; paintLiveTools(L); }
     const d = document.createElement('div');
-    d.className = 'chAppr rounded-lg border my-2 text-xs'; d.dataset.aid = ev.approval_id;
-    d.style.cssText = 'border-color:#b45309;background:#1c1206';
+    d.className = 'chAppr my-2 text-xs'; d.dataset.aid = ev.approval_id;
     const mins = Math.max(1, Math.round((ev.expires_at - Date.now()) / 60000));
-    d.innerHTML = '<div class="px-3 pt-2 font-semibold text-amber-200" dir="auto">✋ يطلب النموذج موافقتك: ' + (TOOL_ICON[ev.name] || '🔧') +
-        ' <span class="mono" dir="ltr">' + e(ev.name) + '</span> <span class="mono text-slate-300" dir="ltr">' + e(ev.name === 'run_command' || ev.name === 'Bash' ? '' : ev.target || '') + '</span>' +
+    d.innerHTML = '<div class="px-3 pt-2 font-semibold" dir="auto" style="color:var(--warn)">يطلب النموذج موافقتك:' +
+        ' <span class="mono" dir="ltr">' + e(ev.name) + '</span> <span class="mono" dir="ltr" style="color:var(--text)">' + e(ev.name === 'run_command' || ev.name === 'Bash' ? '' : ev.target || '') + '</span>' +
         (ev.info ? ' <span class="text-slate-400">(' + e(ev.info) + ')</span>' : '') + '</div>' +
-      (ev.escalate ? '<div class="px-3 text-amber-300" dir="auto">⚠️ يتطلب موافقة يدوية حتى في الوضع التلقائي: ' + e(ev.escalate) + '</div>' : '') +
+      (ev.escalate ? '<div class="px-3" dir="auto" style="color:var(--warn)">⚠️ يتطلب موافقة يدوية حتى في الوضع التلقائي: ' + e(ev.escalate) + '</div>' : '') +
       '<div class="px-3">' + (ev.diff != null ? udiffHtml(ev.diff) : cmdHtml(ev)) + '</div>' +
-      '<div class="flex items-center gap-2 px-3 pb-2 pt-1 flex-wrap"><button class="chOk btn text-slate-950 font-semibold" style="background:#10b981">✓ موافقة</button>' +
-        '<button class="chNo btn bg-red-950 hover:bg-red-900 text-red-200">✕ رفض</button>' +
+      '<div class="flex items-center gap-2 px-3 pb-2 pt-1 flex-wrap"><button class="chOk btn font-semibold" style="background:var(--accent);color:var(--accent-ink)">موافقة</button>' +
+        '<button class="chNo btn" style="background:var(--card);color:var(--err);border:1px solid var(--err-line)">رفض</button>' +
         '<span class="text-slate-500">المجلد: <span class="mono" dir="ltr">' + e(ev.root || '') + '</span> · بلا رد خلال ' + mins + ' دقيقة يُعدّ رفضاً</span></div>';
     L.body.appendChild(d);
     const decide = async decision => {
@@ -596,6 +736,7 @@
     const L = C.live;
     if (typeof ev.i === 'number') C.lastI = ev.i + 1;
     if (!L) return;
+    notify('event', ev, L);
     if (ev.type === 'start') {
       if (C.conv && ev.name && !C.conv.name) { C.conv.name = ev.name; el('chTitle').textContent = ev.name; }
       L.apiTools = !!ev.tools; L.mode = ev.mode || 'new';          // API و CLI: الأدوات شاراتٌ (tool_start/tool_end) لا كتل
@@ -606,7 +747,7 @@
     if (ev.type === 'tool_start' || ev.type === 'tool_end') {
       if (!L.tools) { L.tools = []; const d = document.createElement('div'); L.body.prepend(d); L.toolsEl = d; }
       let c = L.tools.find(x => x.id === ev.id);
-      if (!c) { c = { id: ev.id }; L.tools.push(c); }
+      if (!c) { c = { id: ev.id, t0: Date.now() }; L.tools.push(c); }
       const { type, i, ...rest } = ev;
       Object.assign(c, rest, { info: ev.info || '', pending: ev.type === 'tool_start', awaiting: false });
       paintLiveTools(L);
@@ -637,7 +778,7 @@
       /* أدوات المشروع تظهر شاراتٍ (tool_start/tool_end) لا كتلاً */
     } else if (ev.type === 'tool_result') {
       const d = document.createElement('div');
-      d.innerHTML = '<details class="rounded-lg border my-2 text-sm" style="border-color:' + (ev.is_error ? '#7f1d1d' : '#334155') + ';background:#0b1220"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">📤 نتيجة أداة' + (ev.is_error ? ' ⚠️' : '') + '</summary><pre class="mono text-xs p-3 whitespace-pre-wrap" dir="ltr" style="max-height:300px;overflow:auto"></pre></details>';
+      d.innerHTML = '<details class="chFold' + (ev.is_error ? ' bad' : '') + '"><summary class="cursor-pointer px-3 py-1.5 text-slate-400">📤 نتيجة أداة' + (ev.is_error ? ' ⚠️' : '') + '</summary><pre class="mono text-xs p-3 whitespace-pre-wrap" dir="ltr" style="max-height:300px;overflow:auto"></pre></details>';
       d.querySelector('pre').textContent = ev.text || '(فارغة)';
       L.body.appendChild(d);
     } else if (ev.type === 'error') {
@@ -679,7 +820,8 @@
     if (!C.live) setStreaming(false);
   }
 
-  const toolBody = () => ({ permission: C.ws.permission, env: C.ws.env, root: C.ws.root });     // API و CLI
+  // مساحة العمل لكل دور (API و CLI). ‎agent_mode‎ يُرسل فقط إن اختير صراحةً؛ المحادثات القديمة بلا وضع تبقى كما هي
+  const toolBody = () => Object.assign({ permission: C.ws.permission, env: C.ws.env, root: C.ws.root }, C.ws.agent_mode != null ? { agent_mode: C.ws.agent_mode } : {});
   async function send() {
     if (C.streaming) return;
     const text = input.value.trim();
@@ -692,6 +834,7 @@
     try { conv = await ensureConv(); } catch (err) { toast(err.message, 'err'); return; }
     const body = Object.assign({ text, attachment_ids: atts.map(a => a.id), provider: C.provider, account: C.account, model, effort: el('chEffort').value }, toolBody());
     const L0 = el('chMsgs').querySelector('.py-16'); if (L0 && !conv.messages.length) el('chMsgs').innerHTML = '';
+    notify('conversation', conv);
     const um = { id: 'pending', sender: 'human', created_at: new Date().toISOString().slice(0, 19), text, _pending: true,
                  blocks: [{ type: 'text', text }].filter(b => b.text).concat(atts.map(a => ({ type: 'file', kind: a.kind, title: a.filename, attachment_id: a.id }))) };
     const tmp = document.createElement('div'); tmp.innerHTML = msgHtml(um); const unode = tmp.firstChild;
@@ -777,7 +920,7 @@
     const m = el('chModal');
     m.innerHTML = '<div class="rounded-xl border border-slate-700 bg-slate-900 w-full flex flex-col" style="max-width:' + (wide ? '1200px' : '860px') + ';max-height:92vh">' +
       '<div class="px-4 py-3 border-b border-slate-800 flex items-center gap-2"><div class="font-bold text-slate-50">' + title + '</div>' +
-      '<button id="mClose" class="btn bg-slate-800 hover:bg-slate-700 text-xs mr-auto">✕</button></div>' +
+      '<button id="mClose" class="btn bg-slate-800 hover:bg-slate-700 text-xs ms-auto">✕</button></div>' +
       '<div class="p-4 overflow-y-auto flex-1 min-h-0">' + body + '</div>' +
       (footer ? '<div class="px-4 py-3 border-t border-slate-800 flex items-center gap-2 flex-wrap">' + footer + '</div>' : '') + '</div>';
     m.classList.remove('hidden');
@@ -802,18 +945,18 @@
     let warn = false;
     if (!['cli:default', 'api:anthropic'].includes(C.account)) {
       const a = (C.usageAcc || {})[C.account] || { today_tokens: 0, usd: 0 };
-      b.textContent = '📊 اليوم: ' + ktok(a.today_tokens) + ' توكن' + (a.usd ? ' · 7 أيام: ' + usd(a.usd) : '');
+      b.textContent = 'اليوم: ' + ktok(a.today_tokens) + ' توكن' + (a.usd ? ' · 7 أيام: ' + usd(a.usd) : '');
     } else if (C.provider === 'api') {
       const a = U.api;
-      b.textContent = (a.remaining_usd != null ? '💰 المتبقي: ' + usd(a.remaining_usd) : '💰 الرصيد غير مضبوط') + ' · اليوم: ' + usd(a.today_usd);
+      b.textContent = (a.remaining_usd != null ? 'المتبقي: ' + usd(a.remaining_usd) : 'الرصيد غير مضبوط') + ' · اليوم: ' + usd(a.today_usd);
       warn = a.remaining_pct != null && a.remaining_pct < 20;
     } else {
       const t = U.cli.today;
-      b.textContent = '📊 اليوم: ' + ktok(t.total) + ' توكن' + (t.cache_pct != null ? ' (كاش ' + Math.round(t.cache_pct) + '%)' : '');
+      b.textContent = 'اليوم: ' + ktok(t.total) + ' توكن' + (t.cache_pct != null ? ' (كاش ' + Math.round(t.cache_pct) + '%)' : '');
       const rl = U.cli.rate_limit, info = rl && rl.info;
       warn = !!(info && info.status && info.status !== 'allowed');
     }
-    b.style.background = warn ? '#78350f' : ''; b.style.color = warn ? '#fde68a' : '';
+    b.style.background = warn ? 'var(--warn-bg)' : ''; b.style.color = warn ? 'var(--warn)' : '';
   }
   function resetText(ts) {
     if (!ts) return '';
@@ -832,7 +975,7 @@
     const U = C.usage; if (!U) { toast('تعذّر جلب الاستهلاك', 'err'); return; }
     const a = U.api, c = U.cli;
     const row = cells => '<tr class="border-t border-slate-800">' + cells.map(x => '<td class="px-2 py-1">' + x + '</td>').join('') + '</tr>';
-    const head = cols => '<tr class="text-slate-400">' + cols.map(x => '<th class="px-2 py-1 text-right font-normal">' + x + '</th>').join('') + '</tr>';
+    const head = cols => '<tr class="text-slate-400">' + cols.map(x => '<th class="px-2 py-1 text-start font-normal">' + x + '</th>').join('') + '</tr>';
     const tokCols = m => [ktok(m.input), ktok(m.output), ktok(m.cache_write), ktok(m.cache_read)];
     const apiRows = Object.entries(a.by_model).map(([m, x]) => row(['<span class="mono" dir="ltr">' + e(m) + '</span>', x.messages, ...tokCols(x), usd(x.usd)])).join('');
     const cliRows = Object.entries(c.by_model).map(([m, x]) => row(['<span class="mono" dir="ltr">' + e(m) + '</span>', x.messages, ...tokCols(x)])).join('');
@@ -846,7 +989,7 @@
         '<div class="grid grid-cols-3 gap-2 mt-2 text-xs">' +
           '<div>الرصيد الابتدائي: <b>' + (a.budget_usd ? usd(a.budget_usd) : '—') + '</b></div>' +
           '<div>المصروف منذ الضبط: <b>' + usd(a.spent_usd) + '</b></div>' +
-          '<div>المتبقي: <b style="color:' + (a.remaining_pct != null && a.remaining_pct < 20 ? '#fbbf24' : '#a7f3d0') + '">' + (a.remaining_usd != null ? usd(a.remaining_usd) + ' (' + a.remaining_pct + '%)' : '—') + '</b></div>' +
+          '<div>المتبقي: <b style="color:' + (a.remaining_pct != null && a.remaining_pct < 20 ? 'var(--warn)' : 'var(--ok)') + '">' + (a.remaining_usd != null ? usd(a.remaining_usd) + ' (' + a.remaining_pct + '%)' : '—') + '</b></div>' +
           '<div>اليوم: <b>' + usd(a.today_usd) + '</b></div>' +
           '<div class="col-span-2 text-slate-500">' + (a.budget_set_at ? 'ضُبط الرصيد ' + e(H().fmt(a.budget_set_at)) : 'الجدول أدناه: آخر 7 أيام') + '</div></div>' +
         tbl(['الموديل', 'ردود', 'إدخال', 'إخراج', 'كتابة كاش', 'قراءة كاش', 'التكلفة'], apiRows) +
@@ -855,7 +998,7 @@
           '<input id="uBudget" type="number" step="0.01" min="0" class="field text-xs" style="width:120px" dir="ltr" value="' + (a.budget_usd || '') + '">' +
           '<button id="uBudgetSave" class="btn text-slate-950 text-xs" style="background:' + ORANGE + '">حفظ (يبدأ العدّ من الآن)</button>' +
           '<button id="uBudgetZero" class="btn bg-slate-800 hover:bg-slate-700 text-xs">تصفير</button>' +
-          '<a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener" class="text-xs underline mr-auto" style="color:' + ORANGE + '">صفحة الفوترة ↗</a></div>' +
+          '<a href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener" class="text-xs underline ms-auto" style="color:' + ORANGE + '">صفحة الفوترة ↗</a></div>' +
         '<div class="text-xs text-slate-500 mt-1">التكلفة تقديرية من جدول الأسعار في ⚙ الإعدادات؛ الرقم الدقيق في صفحة الفوترة.</div></div>' +
       '<div class="rounded-lg border border-slate-800 p-3"><div class="font-semibold">Claude CLI (الاشتراك) — آخر 7 أيام</div>' +
         '<div class="grid grid-cols-2 gap-2 mt-2 text-xs">' +
@@ -888,7 +1031,7 @@
         '<div class="text-xs text-slate-400 mono" dir="ltr">' + e(c.cli.path || 'غير موجود') + ' · ' + e(c.cli.version || '') + '</div>' +
         '<div class="text-xs text-slate-500">يعمل بتسجيل دخول claude الحالي؛ ANTHROPIC_API_KEY يُحذف من بيئته حتى لا يُحسب على API.</div></div>' +
       '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="flex items-center gap-2"><div class="font-semibold">الحسابات والنماذج</div>' +
-        '<button id="sManage" class="btn bg-slate-800 hover:bg-slate-700 text-xs mr-auto">إدارة الحسابات</button></div>' +
+        '<button id="sManage" class="btn bg-slate-800 hover:bg-slate-700 text-xs ms-auto">إدارة الحسابات</button></div>' +
         '<label class="flex items-start gap-2 text-xs text-slate-400"><input id="sFb" type="checkbox"' + (s.auto_fallback ? ' checked' : '') + '><span>عند بلوغ حساب حدّه، أعد الطلب تلقائياً بحساب آخر يقدّم الموديل نفسه. (قبل أن يبدأ الرد فقط، ويظهر لك التبديل)</span></label></div>' +
       '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="font-semibold">مفتاح Anthropic API الأساسي</div>' +
         '<div class="text-xs text-slate-400">' + (c.api.key_set ? 'محفوظ: <span class="mono" dir="ltr">' + e(c.api.key_hint) + '</span>' : 'لا مفتاح محفوظ') +
@@ -919,11 +1062,20 @@
           '<div class="col-span-2 text-slate-500 self-end">' + (c.api_tools.exists ? '✓ ' + e(c.api_tools.local) : '<span class="text-red-300">✗ غير موجود: ' + e(c.api_tools.local) + '</span>') +
           ' · محجوب قراءةً وكتابةً: ‎.env*‎ (عدا ‎.env.example‎)، المفاتيح والشهادات، نسخ القواعد، و ‎*.sql‎ في الجذر؛ والكتابة داخل ‎.git/‎ ممنوعة. ' +
           'الأوامر التخريبية مرفوضة دائماً، و git push أو ذكر ملف حساس يطلب موافقتك حتى في «تلقائي». موافقة بلا رد خلال ' + (c.api_tools.approval_timeout_min || 30) + ' دقيقة = رفض.</div></div></div>' +
+      '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="font-semibold">الوكيل ونقاط الاسترجاع و Spec-Kit</div>' +
+        '<div class="grid grid-cols-4 gap-2 text-xs">' +
+          '<label class="space-y-1"><div class="text-slate-400">الوضع الافتراضي للمحادثات الجديدة</div><select id="sMode" class="field text-xs">' +
+            [['', 'بلا وضع'], ['ask', 'Ask'], ['plan', 'Plan'], ['agent', 'Agent'], ['debug', 'Debug']].map(([k, l]) => opt(k, s.agent_mode || '', l)).join('') + '</select></label>' +
+          '<label class="space-y-1"><div class="text-slate-400">نقطة استرجاع قبل أول تعديل</div><select id="sCp" class="field text-xs">' +
+            opt('1', s.checkpoints === false ? '0' : '1', 'مفعّلة') + opt('0', s.checkpoints === false ? '0' : '1', 'مطفأة') + '</select></label>' +
+          '<label class="space-y-1"><div class="text-slate-400">النقاط المحفوظة لكل مجلد</div><input id="sCpKeep" type="number" min="1" max="1000" class="field text-xs" value="' + (s.checkpoint_keep || 100) + '"></label>' +
+          '<label class="space-y-1"><div class="text-slate-400">ميزانية سياق Spec-Kit (محارف)</div><input id="sSkB" type="number" min="4000" max="200000" class="field text-xs" value="' + (s.speckit_context_budget || 24000) + '"></label>' +
+        '</div></div>' +
       '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="font-semibold">رصيد API والأسعار</div>' +
         '<label class="flex items-center gap-2 text-xs"><span class="text-slate-400">الرصيد الابتدائي ($، 0 = غير مضبوط):</span><input id="sBudget" type="number" step="0.01" min="0" class="field text-xs" style="width:120px" dir="ltr" value="' + (s.api_budget_usd || 0) + '">' +
           '<span class="text-slate-500">' + (s.api_budget_set_at ? 'ضُبط ' + e(H().fmt(s.api_budget_set_at)) : '') + ' · تغييره يبدأ العدّ من لحظة الحفظ</span></label>' +
         '<div class="text-xs text-slate-400">الأسعار ($ لكل مليون توكن):</div>' +
-        '<table class="w-full text-xs"><tr class="text-slate-400"><th class="text-right font-normal">الموديل</th><th class="font-normal">إدخال</th><th class="font-normal">إخراج</th><th class="font-normal">كتابة كاش</th><th class="font-normal">قراءة كاش</th></tr>' +
+        '<table class="w-full text-xs"><tr class="text-slate-400"><th class="text-start font-normal">الموديل</th><th class="font-normal">إدخال</th><th class="font-normal">إخراج</th><th class="font-normal">كتابة كاش</th><th class="font-normal">قراءة كاش</th></tr>' +
           Object.entries(C.prices || {}).map(([mdl, p]) => '<tr data-pm="' + e(mdl) + '"><td class="mono" dir="ltr">' + e(mdl) + '</td>' +
             ['input', 'output', 'cache_write', 'cache_read'].map(k => '<td><input data-pk="' + k + '" type="number" step="0.001" min="0" class="field text-xs" dir="ltr" value="' + p[k] + '"></td>').join('') + '</tr>').join('') +
         '</table><button id="sPriceReset" class="btn bg-slate-800 hover:bg-slate-700 text-xs">استعادة الأسعار الافتراضية</button></div>' +
@@ -952,7 +1104,8 @@
               knowledge_budget: +q('sKb').value, history_budget: +q('sHb').value, memory_model: q('sMm').value.trim(), auto_memory: q('sAm').value === '1',
               auto_memory_idle_min: +q('sIdle').value, api_prices: readPrices(),
               api_tools_root: q('sRoot').value.trim(), api_tools_max_rounds: +q('sRounds').value,
-              api_permission: q('sPerm').value, api_env: q('sEnv').value, api_cmd_timeout: +q('sCmdTo').value };
+              api_permission: q('sPerm').value, api_env: q('sEnv').value, api_cmd_timeout: +q('sCmdTo').value,
+              agent_mode: q('sMode').value, checkpoints: q('sCp').value === '1', checkpoint_keep: +q('sCpKeep').value, speckit_context_budget: +q('sSkB').value };
             if (+q('sBudget').value !== (+s.api_budget_usd || 0)) body.api_budget_usd = +q('sBudget').value;
             await api('PUT', '/api/chat/settings', body);
             refreshUsage();
@@ -968,18 +1121,18 @@
     let ov;
     try { ov = await api('GET', '/api/chat/memory'); } catch (err) { toast(err.message, 'err'); return; }
     const account = ov.files.filter(f => !f.project_uuid), projFiles = ov.files.filter(f => f.project_uuid);
-    const item = (scope, key, label, sub) => '<button data-scope="' + scope + '" data-key="' + e(key) + '" class="mItem block w-full text-right px-2 py-1.5 rounded hover:bg-slate-800 text-sm">' +
+    const item = (scope, key, label, sub) => '<button data-scope="' + scope + '" data-key="' + e(key) + '" class="mItem block w-full text-start px-2 py-1.5 rounded hover:bg-slate-800 text-sm">' +
       '<div class="truncate" dir="auto">' + e(label) + '</div>' + (sub ? '<div class="text-[11px] text-slate-500 truncate">' + sub + '</div>' : '') + '</button>';
     const withMem = ov.projects.filter(p => p.chars || projFiles.some(f => f.project_uuid === p.uuid));
     const nav =
       '<div class="text-xs font-semibold text-slate-500 px-2 mt-1">عامة (تُحقن في كل محادثة)</div>' + item('global', 'GLOBAL_MEMORY.md', '🌐 GLOBAL_MEMORY.md', H().size(ov.global.chars)) +
-      '<div class="text-xs font-semibold text-slate-500 px-2 mt-3 flex items-center">ذاكرة الحساب (من Claude Desktop)<button id="mNewFile" class="mr-auto text-xs text-slate-300 hover:text-white">+ ملف</button></div>' +
+      '<div class="text-xs font-semibold text-slate-500 px-2 mt-3 flex items-center">ذاكرة الحساب (من Claude Desktop)<button id="mNewFile" class="ms-auto text-xs text-slate-300 hover:text-white">+ ملف</button></div>' +
       account.map(f => item('file', f.path, f.path, H().size(f.chars) + (f.edited_at ? ' · عُدّل هنا' : ''))).join('') +
       '<div class="text-xs font-semibold text-slate-500 px-2 mt-3">ذاكرة المشاريع</div>' +
       '<select id="mProj" class="field text-xs my-1"><option value="">اختر مشروعاً…</option>' + ov.projects.map(p => '<option value="' + e(p.uuid) + '">' + e(p.name) + (p.chars ? ' ·' : '') + '</option>').join('') + '</select>' +
       withMem.map(p => item('project', p.uuid, '📁 ' + p.name, H().size(p.chars || 0) + (p.edited_at ? ' · عُدّل هنا' : '')) +
         projFiles.filter(f => f.project_uuid === p.uuid).map(f => item('file', f.path, '  ↳ ' + f.path.split('/').slice(3).join('/'), H().size(f.chars))).join('')).join('');
-    modal('🗂 الذاكرة', '<div class="flex gap-4" style="min-height:60vh"><div class="w-64 shrink-0 border-l border-slate-800 pl-2 overflow-y-auto" style="max-height:75vh">' + nav + '</div>' +
+    modal('🗂 الذاكرة', '<div class="flex gap-4" style="min-height:60vh"><div class="w-64 shrink-0 border-e border-slate-800 pe-2 overflow-y-auto" style="max-height:75vh">' + nav + '</div>' +
       '<div id="mEdit" class="flex-1 min-w-0 text-sm text-slate-500">اختر ذاكرة لعرضها وتحريرها. كل حفظ يُسجَّل مراجعةً يمكن استعادتها.</div></div>', '', m => {
       m.querySelectorAll('.mItem').forEach(b => b.onclick = () => editMemory(m, b.dataset.scope, b.dataset.key));
       m.querySelector('#mProj').onchange = ev => { if (ev.target.value) editMemory(m, 'project', ev.target.value); };
@@ -1000,7 +1153,7 @@
     box.className = 'flex-1 min-w-0 flex flex-col gap-2';
     box.innerHTML = '<div class="flex items-center gap-2 flex-wrap"><div class="font-semibold text-slate-100" dir="auto">' + title + '</div>' +
       (item.edited_at ? '<span class="text-xs text-slate-500">عُدّل هنا ' + e(H().fmt(item.edited_at)) + ' (لن يكتب فوقه الاستيراد)</span>' : '') +
-      '<div class="mr-auto flex gap-2"><button id="mPrev" class="btn bg-slate-800 hover:bg-slate-700 text-xs">معاينة</button>' +
+      '<div class="ms-auto flex gap-2"><button id="mPrev" class="btn bg-slate-800 hover:bg-slate-700 text-xs">معاينة</button>' +
       (scope === 'file' && !isNew ? '<button id="mDel" class="btn bg-red-950 hover:bg-red-900 text-red-200 text-xs">حذف</button>' : '') +
       '<button id="mSave" class="btn text-slate-950 text-xs" style="background:' + ORANGE + '">حفظ</button></div></div>' +
       '<textarea id="mText" dir="auto" class="field mono text-xs flex-1" style="min-height:50vh;resize:vertical"></textarea>' +
@@ -1060,7 +1213,7 @@
     if (!p && !other.length) { b.className = 'hidden'; b.innerHTML = ''; return; }
     b.className = 'px-5 py-2 border-b border-amber-900 bg-amber-950 text-amber-100 text-sm flex items-center gap-2 flex-wrap';
     b.innerHTML = p ? '🧠 اقتراح لتحديث الذاكرة من هذه المحادثة جاهز (' + (p.changes || []).length + ' تغيير).' +
-        '<button id="chBanRev" class="btn text-slate-950 text-xs mr-auto" style="background:' + ORANGE + '">مراجعة (قبل/بعد)</button>'
+        '<button id="chBanRev" class="btn text-slate-950 text-xs ms-auto" style="background:' + ORANGE + '">مراجعة (قبل/بعد)</button>'
       : '🧠 ' + other.length + ' اقتراح ذاكرة بانتظار المراجعة: ' + other.slice(0, 3).map(x => '<button data-p="' + x.id + '" class="chBanOther underline" dir="auto">' + e(x.conversation_name || 'محادثة') + '</button>').join('، ');
     if (p) b.querySelector('#chBanRev').onclick = () => reviewProposal(p);
     b.querySelectorAll('.chBanOther').forEach(x => x.onclick = () => reviewProposal(C.proposals.find(y => y.id === +x.dataset.p)));
@@ -1069,11 +1222,11 @@
     if (!p) return;
     const sec = (key, label, s) => !s ? '' :
       '<div class="rounded-lg border border-slate-800 mb-4"><div class="px-3 py-2 border-b border-slate-800 flex items-center gap-2"><label class="flex items-center gap-2 font-semibold">' +
-        '<input type="checkbox" id="pa_' + key + '" checked> ' + label + '</label><button data-k="' + key + '" class="pEditT btn bg-slate-800 hover:bg-slate-700 text-xs mr-auto">تحرير النص الجديد</button></div>' +
+        '<input type="checkbox" id="pa_' + key + '" checked> ' + label + '</label><button data-k="' + key + '" class="pEditT btn bg-slate-800 hover:bg-slate-700 text-xs ms-auto">تحرير النص الجديد</button></div>' +
       '<div class="grid gap-3 p-3" style="grid-template-columns:1fr"><div><div class="text-xs text-slate-500 mb-1">الفرق (قبل ← بعد)</div><div class="rounded bg-slate-950 border border-slate-800 p-2" style="max-height:45vh;overflow:auto">' + diffHtml(s.before, s.after) + '</div></div>' +
       '<textarea id="pt_' + key + '" dir="auto" class="field mono text-xs hidden" style="min-height:35vh"></textarea></div></div>';
     modal('🧠 مراجعة تحديث الذاكرة — ' + e(p.conversation_name || ''),
-      (p.changes && p.changes.length ? '<div class="mb-3"><div class="text-xs text-slate-400 mb-1">التغييرات المقترحة:</div><ul class="list-disc pr-5 text-sm space-y-0.5">' + p.changes.map(c => '<li dir="auto">' + e(c) + '</li>').join('') + '</ul></div>' : '') +
+      (p.changes && p.changes.length ? '<div class="mb-3"><div class="text-xs text-slate-400 mb-1">التغييرات المقترحة:</div><ul class="list-disc ps-5 text-sm space-y-0.5">' + p.changes.map(c => '<li dir="auto">' + e(c) + '</li>').join('') + '</ul></div>' : '') +
       sec('global', '🌐 الذاكرة العامة (GLOBAL_MEMORY.md)', p.global) + sec('project', '📁 ذاكرة المشروع: ' + e(p.project ? p.project.name : ''), p.project) +
       '<div class="text-xs text-slate-500">' + e(p.account_label || PROVIDER_LABEL[p.provider] || p.provider) + ' · ' + e(p.model) + ' · ' + (p.source === 'auto' ? 'اقتراح تلقائي بعد السكون' : 'طلب يدوي') + '</div>',
       '<button id="pApply" class="btn text-slate-950" style="background:' + ORANGE + '">اعتماد المحدَّد</button><button id="pDismiss" class="btn bg-slate-800 hover:bg-slate-700">تجاهل</button>', m => {
@@ -1107,11 +1260,20 @@
   // ── فتح وإغلاق ───────────────────────────────────────────────────────────────
   async function refreshCfg() { C.cfg = await api('GET', '/api/chat/config'); return C.cfg; }
   el('chSearch').oninput = ev => { clearTimeout(C.st); C.st = setTimeout(() => { C.q = ev.target.value.trim(); loadList(); }, 220); };
-  el('chFilterProject').onchange = ev => { C.project = ev.target.value; loadList(); };
   const paintScope = () => root.querySelectorAll('.chSc').forEach(b => b.classList.toggle('on', b.dataset.sc === C.scope));
   root.querySelectorAll('.chSc').forEach(b => b.onclick = () => { C.scope = b.dataset.sc; paintScope(); loadList(); });
   el('chNew').onclick = () => newChat();
-  el('chClose').onclick = close;
+  // المبدّل العلوي: محادثة · الأرشيف · المشاريع (التنقل نفسه في كل اللوحات عبر NawaNav إن وُجد)
+  const nav = v => { if (window.NawaNav) window.NawaNav.go(v); else if (v === 'chat') open(); else { close(); if (v === 'archive' && window.HubArchive) window.HubArchive.open(); } };
+  el('chClose').onclick = () => nav('projects');
+  el('chNavArchive').onclick = () => nav('archive');
+  // طيّ العمودين وتبديل السمة والاتجاه — كلها تُحفظ
+  root.classList.toggle('noSide', LS.get('nawa.side.off', '0') === '1');
+  root.classList.toggle('noSide2', LS.get('nawa.side2.off', window.innerWidth < 1180 ? '1' : '0') === '1');
+  el('chSideBtn').onclick = () => LS.set('nawa.side.off', root.classList.toggle('noSide') ? '1' : '0');
+  el('chSide2Btn').onclick = () => LS.set('nawa.side2.off', root.classList.toggle('noSide2') ? '1' : '0');
+  el('chThemeBtn').onclick = () => window.NawaTheme && window.NawaTheme.toggle();
+  el('chDirBtn').onclick = () => { root.dir = root.dir === 'ltr' ? 'rtl' : 'ltr'; LS.set('nawa.dir', root.dir); };
   document.addEventListener('keydown', ev => {
     if (!C.open || ev.key !== 'Escape') return;
     if (!el('chModal').classList.contains('hidden')) closeModal();
@@ -1129,5 +1291,11 @@
   setInterval(() => { if (C.open) refreshProposals(); }, 60000);
   const btn = document.getElementById('btnChat');
   if (btn) btn.onclick = () => open();
-  window.HubChat = { open };
+  // الجسر إلى agent.js و speckit.js: يقرآن الحالة ويطلبان الأفعال من هنا، ولا يلمسان DOM المحادثة مباشرة
+  const EXT = () => [window.HubAgent, window.HubSpecKit].filter(Boolean);
+  function notify(name, a, b) { EXT().forEach(x => { try { if (x[name]) x[name](a, b); } catch (err) { console.error(err); } }); }
+  const bridge = { root, el, api, toast, e, modal, closeModal, udiff: udiffHtml, pick: pickMode, state: () => C, openConv, refreshCfg, paintTools,
+    turn: () => ({ provider: C.provider, account: C.account, model: currentModel(), effort: el('chEffort').value, env: (C.ws || {}).env, project: el('chProject').value }) };
+  notify('init', bridge);
+  window.HubChat = { open, close, isOpen: () => C.open };
 })();

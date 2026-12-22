@@ -10,7 +10,7 @@ Evolve `~/claude-hub` (running on WSL2 Ubuntu, port 4321) into **Nawa IDE**: a l
 - `archive_module.py` (~1,610 lines) & `archive_export.py`: Claude archive SQLite DB (`data/archive.db`).
 - `bin/handoff_tool.py` (~5,750 lines): Autonomous handoff runner for external repos (e.g. sharwa-platform).
 - `providers/` (Phase 1): account registry, OpenAI-compatible & Gemini adapters, stdlib transport, router, routes.
-- `static/`: `index.html`, `chat.js`, `archive.js`, `providers.js`.
+- `static/`: `index.html` (design tokens + Handoff/projects page), `chat.js` (three-column chat shell), `agent.js` (mode picker, checkpoints), `speckit.js` (Progress card), `archive.js`, `providers.js`.
 - `specs/`: Spec-Kit specs (`specs/README.md` is the index & roadmap).
 - `data/`: Runtime state (`accounts.json`, `accounts-state.json`, `secrets.json`, `cli-rate-limit.json`, `model-checks.json`, `archive.db`, `GLOBAL_MEMORY.md`).
 - `tests/`: Comprehensive suite (`test_chat.py`, `test_archive.py`, `test_server_v3/v4*`, `test_tool_v3/v4*`, `run_tests.sh`).
@@ -22,6 +22,12 @@ Evolve `~/claude-hub` (running on WSL2 Ubuntu, port 4321) into **Nawa IDE**: a l
 4. **Workspace Sandboxing:** All agent file/shell tools must enforce workspace root boundaries, explicit approval gates for destructive commands, and checkpointing before multi-file edits.
 5. **Minimalist UI/UX:** Clean, calm, high-contrast workspace (Linear/Vercel/Cursor style), responsive RTL/LTR handling, zero visual clutter.
 6. **Incremental Delivery:** Deliver small, verifiable slices. Inspect actual files before proposing edits; never assume internal schemas without reading them first.
+
+## Visual Identity (official reference: Claude Desktop Warm Minimalist)
+- **Tokens, not literals:** every color comes from the CSS variables in the `<style>` block of `static/index.html`; Tailwind's `slate` and status families are mapped to the same variables. No hex/rgba in `static/*.js` (enforced by `tests/test_ui.py`).
+- **Warm Light is the default** (`data-theme="light"`), with an instant dark toggle saved in `localStorage` (`nawa.theme`): background `#FAF9F5`, cards/modals `#FFFFFF`, secondary surface/active item `#F0EEE7`, soft `1px` borders `#E6E4DD` (no heavy shadows), text `#1C1B18` / secondary `#6E6C65`, accent and active step `#D97757` (terracotta), activity/waiting badge `#EAB308`.
+- **Three columns, RTL-native with logical CSS properties (LTR works by flipping `dir`):** collapsible ~260px sidebar (top switch «محادثة · الأرشيف · المشاريع» + quiet `</>` placeholder, projects with their conversations, account card at the bottom) · collapsible ~300px `Progress` card (radius `14px`: Spec-Kit timeline, then `Used in this session`: Connectors / Tools, Memory, Checkpoints) · main chat column (quiet top bar, bubble-less agent replies, collapsible long user messages, tool calls as one expandable line with a live timer).
+- **Floating composer:** white card (radius `18px`) with `+`, input and send/stop; a quiet row below it holds the model picker, effort, and the single mode picker (`محادثة · Ask · Plan · Agent · Debug`) with the `Auto` switch.
 
 ## Roadmap Phases
 - **Phase 1 (Unified Providers & Accounts):** Extract `providers/` abstraction supporting any provider/model (API + isolated CLI accounts), unified streaming/tool-calling interface, rate-limit fallback, and account management UI.
