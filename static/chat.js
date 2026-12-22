@@ -59,8 +59,7 @@
             '<button id="chAttach" class="btn bg-slate-800 hover:bg-slate-700" title="إرفاق ملفات نصية/كود/PDF أو صور">📎</button>' +
             '<input id="chFile" type="file" multiple class="hidden">' +
             '<select id="chProject" class="field text-xs" style="width:auto;max-width:180px" title="المشروع"></select>' +
-            '<div class="flex rounded-lg overflow-hidden border border-slate-700"><button data-pv="cli" class="chPv px-2 py-1">Claude CLI</button>' +
-              '<button data-pv="api" class="chPv px-2 py-1">API Key</button></div>' +
+            '<select id="chAccount" class="field text-xs" style="width:auto;max-width:230px" title="الحساب الذي يجيب"></select>' +
             '<span id="chStatus" class="text-slate-500"></span>' +
             '<button id="chSend" class="btn text-slate-950 font-semibold mr-auto" style="background:' + ORANGE + '">إرسال ↵</button>' +
           '</div>' +
@@ -74,7 +73,8 @@
             '<button id="chTools" class="btn bg-slate-800 hover:bg-slate-700"></button>' +
             '<div class="mr-auto flex items-center gap-2 flex-wrap">' +
               '<select id="chModel" class="field text-xs" style="width:auto" title="الموديل"></select>' +
-              '<input id="chModelCustom" class="field text-xs hidden mono" dir="ltr" style="width:170px" placeholder="claude-…">' +
+              '<input id="chModelCustom" class="field text-xs hidden mono" dir="ltr" style="width:230px" list="chModelList" placeholder="اسم الموديل" title="الموديل" autocomplete="off" spellcheck="false">' +
+              '<datalist id="chModelList"></datalist>' +
               '<select id="chEffort" class="field text-xs" style="width:auto" title="مستوى التفكير (Effort)"></select>' +
               '<select id="chPerm" class="field text-xs" style="width:auto" title="مستوى صلاحية أدوات المشروع (API و Claude CLI)"></select>' +
             '</div>' +
@@ -85,7 +85,7 @@
   document.body.appendChild(root);
   const el = id => root.querySelector('#' + id);
   const style = document.createElement('style');
-  style.textContent = '#chatView .chPv.on{background:' + ORANGE + ';color:#0f172a;font-weight:600}#chatView .chSc.on{background:#334155;color:#f8fafc}' +
+  style.textContent = '#chatView .chSc.on{background:#334155;color:#f8fafc}' +
     '#chatView .md pre{position:relative}#chatView .cpy{position:absolute;top:6px;left:6px;font-size:11px;padding:2px 8px;border-radius:6px;background:#1e293b;color:#cbd5e1;border:1px solid #334155;opacity:.85}' +
     '#chatView .cpy:hover{opacity:1;background:#334155}#chatView .dIns{background:rgba(16,185,129,.15);color:#a7f3d0}#chatView .dDel{background:rgba(239,68,68,.15);color:#fecaca;text-decoration:line-through}' +
     '#chatView .chTl summary{list-style:none}#chatView .chTl summary::-webkit-details-marker{display:none}' +
@@ -107,14 +107,16 @@
   }
   const nearBottom = () => { const s = el('chScroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < 160; };
   const toBottom = () => { const s = el('chScroll'); s.scrollTop = s.scrollHeight; };
-  const PROVIDER_LABEL = { cli: 'Claude CLI', api: 'API' };
+  const PROVIDER_LABEL = { cli: 'Claude CLI', api: 'Anthropic API', openai: 'OpenAI-compatible', gemini: 'Gemini' };
+  const isClaude = pv => !pv || pv === 'cli' || pv === 'api';
+  const modelName = id => String(id || '').split('/').pop() || 'النموذج';
   function metaLine(m) {
     const x = m.meta || {};
     if (m.sender !== 'assistant' || !x.provider) return '';
     const u = x.usage || {}, tok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
     const st = { stopped: '<span style="color:#fbbf24">⏹ أُوقف</span>', error: '<span style="color:#f87171">⚠️ خطأ</span>',
                  interrupted: '<span style="color:#fbbf24">انقطع</span>', streaming: '…' }[x.status] || '';
-    return '<span class="text-slate-500 mono" dir="ltr">' + e(PROVIDER_LABEL[x.provider] || x.provider) + ' · ' + e(x.real_model || x.model || '') +
+    return '<span class="text-slate-500 mono" dir="ltr">' + e(x.account && !['cli:default', 'api:anthropic'].includes(x.account) ? x.account_label || x.account : PROVIDER_LABEL[x.provider] || x.provider) + ' · ' + e(x.real_model || x.model || '') +
       (x.effort ? ' · ' + e(x.effort) : '') + (tok ? ' · ' + tok.toLocaleString() + '↓ ' + (u.output_tokens || 0).toLocaleString() + '↑' : '') +
       (x.duration_s ? ' · ' + x.duration_s + 's' : '') + '</span> ' + st;
   }
@@ -173,7 +175,7 @@
       (blocks ? H().renderBlocks(blocks, m.attachments) : '<div class="md" dir="auto" style="word-break:break-word">' + md(m.text || '') + '</div>');
     const err = m.meta && m.meta.error ? '<div class="text-xs mt-2 rounded border border-red-900 bg-red-950 text-red-200 p-2" dir="auto">' + e(m.meta.error) + '</div>' : '';
     return '<div class="chMsg group ' + (me ? 'rounded-2xl bg-slate-900 border border-slate-800 px-4 py-3' : 'px-1') + '" data-id="' + e(m.id) + '">' +
-      '<div class="text-xs mb-1 flex items-center gap-2 flex-wrap"><span class="font-bold" style="color:' + (me ? '#93c5fd' : ORANGE) + '">' + (me ? 'أنا' : 'Claude') + '</span>' +
+      '<div class="text-xs mb-1 flex items-center gap-2 flex-wrap"><span class="font-bold" style="color:' + (me ? '#93c5fd' : ORANGE) + '">' + (me ? 'أنا' : isClaude(x.provider) ? 'Claude' : '<span dir="ltr">' + e(modelName(x.real_model || x.model)) + '</span>') + '</span>' +
       '<span class="text-slate-600" dir="ltr">' + e(H().fmt(m.created_at)) + '</span>' + metaLine(m) +
       '<button class="chCopyMsg opacity-0 group-hover:opacity-100 mr-auto text-slate-500 hover:text-slate-200" title="نسخ الرسالة">⧉</button></div>' +
       body + err + '</div>';
@@ -237,21 +239,47 @@
   function paintControls(src) {
     const cfg = C.cfg, st = cfg.settings;
     const provider = (src && src.provider) || st.provider, model = (src && src.model) || st.model, effort = (src && src.effort) || st.effort;
-    C.provider = provider; C.tools = src && src.tools != null ? src.tools : defaultTools(provider);
-    root.querySelectorAll('.chPv').forEach(b => b.classList.toggle('on', b.dataset.pv === provider));
-    const known = cfg.models.map(m => m.id);
-    el('chModel').innerHTML = cfg.models.map(m => '<option value="' + m.id + '">' + e(m.label) + '</option>').join('') + '<option value="__custom">اسم مخصص…</option>';
-    const custom = !known.includes(model);
-    el('chModel').value = custom ? '__custom' : model;
-    el('chModelCustom').classList.toggle('hidden', !custom);
-    if (custom) el('chModelCustom').value = model;
+    const accs = cfg.accounts || [], want = (src && src.account) || (provider === st.provider ? st.account : '') || { cli: 'cli:default', api: 'api:anthropic' }[provider];
+    const acc = accs.find(a => a.ref === want) || accs.find(a => a.provider === provider && a.ready) || accs.find(a => a.ref === 'cli:default') || { ref: 'cli:default', provider: 'cli' };
+    C.provider = acc.provider; C.account = acc.ref; C.tools = src && src.tools != null ? src.tools : defaultTools(C.provider);
+    paintAccounts();
+    paintModels(acc.provider === provider ? model : null);
     el('chEffort').innerHTML = cfg.efforts.map(x => '<option value="' + x + '">تفكير: ' + x + '</option>').join('');
     el('chEffort').value = effort;
     const draft = C.wsDraft || {};
     const ws = (src && src.ws) || { env: draft.env, root: draft.root, permission: src ? null : draft.permission };
     C.ws = { env: ws.env || st.api_env || 'wsl', root: ws.root || st.api_tools_root, permission: ws.permission || st.api_permission || 'read' };
-    if (src && src.ws == null && src.tools != null && provider === 'api') C.ws.permission = src.tools ? 'read' : 'off';
+    if (src && src.ws == null && src.tools != null && provider !== 'cli') C.ws.permission = src.tools ? 'read' : 'off';
     paintTools(); paintUsage();
+  }
+  const curAccount = () => ((C.cfg && C.cfg.accounts) || []).find(a => a.ref === C.account);
+  function paintAccounts() {
+    const accs = (C.cfg.accounts || []).filter(a => a.ready || a.ref === C.account), s = el('chAccount');
+    s.innerHTML = ['cli', 'api', 'openai', 'gemini'].map(pv => {
+      const rows = accs.filter(a => a.provider === pv);
+      return rows.length ? '<optgroup label="' + e(PROVIDER_LABEL[pv]) + '">' + rows.map(a => '<option value="' + e(a.ref) + '">' + e(a.label) + (a.ready ? '' : ' (غير جاهز)') + '</option>').join('') + '</optgroup>' : '';
+    }).join('') + '<option value="__manage">＋ إضافة وإدارة الحسابات…</option>';
+    s.value = C.account;
+  }
+  // نماذج Claude قائمة قصيرة + اسم مخصص؛ وغيرها خانة بحث تكمل من قائمة الحساب (قد تبلغ المئات)
+  function paintModels(model) {
+    const acc = curAccount() || {}, st = C.cfg.settings, claude = isClaude(C.provider);
+    if (!model) model = acc.default_model || (claude ? (isClaude(st.provider) ? st.model : C.cfg.models[0].id) : acc.ref === st.account ? st.model : '');
+    const known = C.cfg.models.map(m => m.id), custom = !claude || !known.includes(model);
+    el('chModel').innerHTML = C.cfg.models.map(m => '<option value="' + m.id + '">' + e(m.label) + '</option>').join('') + '<option value="__custom">اسم مخصص…</option>';
+    el('chModel').value = custom ? '__custom' : model;
+    el('chModel').classList.toggle('hidden', !claude);
+    el('chModelCustom').classList.toggle('hidden', !custom);
+    el('chModelCustom').value = custom ? model : '';
+    loadModelList(acc);
+  }
+  C.modelLists = {};
+  async function loadModelList(acc) {
+    const put = rows => { if (C.account === acc.ref) el('chModelList').innerHTML = (rows || []).map(m => '<option value="' + e(m.id) + '">' + (m.label !== m.id ? e(m.label) : '') + '</option>').join(''); };
+    put(C.modelLists[acc.ref]);
+    if (!acc.ref || acc.provider === 'cli' || !acc.ready || C.modelLists[acc.ref]) return;
+    try { C.modelLists[acc.ref] = (await api('GET', '/api/providers/accounts/' + encodeURIComponent(acc.ref) + '/models')).models; put(C.modelLists[acc.ref]); }
+    catch (err) { /* الاسم يُكتب يدوياً؛ وسبب الفشل يظهر في فحص الحساب */ }
   }
   const PERM_LABEL = { off: '🚫 بدون أدوات', read: '👁 قراءة فقط', ask: '✋ اسأل قبل التنفيذ', auto: '⚡ تلقائي' };
   const PERM_TITLE = { off: 'محادثة عادية بلا أدوات مشروع',
@@ -265,7 +293,7 @@
       'و git push وذكر الملفات الحساسة يطلبان موافقتك، والتعديل خارج المجلد مرفوض. شبكة أمان لا صندوق رمل: للمشاريع الموثوقة فقط' };
   const envLabel = id => { const x = ((C.cfg && C.cfg.api_tools && C.cfg.api_tools.envs) || []).find(v => v.id === id); return x ? x.label : (id || ''); };
   function paintTools() {
-    const api = C.provider === 'api', info = (C.cfg && C.cfg.api_tools) || {}, ws = C.ws || {};
+    const api = C.provider !== 'cli', info = (C.cfg && C.cfg.api_tools) || {}, ws = C.ws || {};
     // API و CLI: المجلد ومستوى الصلاحية (مساحة عمل واحدة للمحادثة) · البيئة WSL/Windows لـ API وحده
     el('chTools').classList.add('hidden'); el('chWsSide').classList.remove('hidden'); el('chPerm').classList.remove('hidden');
     el('chEnv').classList.toggle('hidden', !api);
@@ -289,7 +317,7 @@
     el('chFolder').style.borderColor = warn && !off ? '#b91c1c' : '';
     el('chWsSide').style.opacity = off ? '.55' : '';
   }
-  const defaultTools = pv => { const st = C.cfg.settings; return pv === 'api' ? st.api_permission !== 'off' : !!st.tools; };
+  const defaultTools = pv => { const st = C.cfg.settings; return pv !== 'cli' ? st.api_permission !== 'off' : !!st.tools; };
   // اختيارات الشريط تُحفظ: في المحادثة (workspace_json) إن وُجدت، وإلا مسودةً في الجلسة (تبقى بعد F5)
   async function saveWs(patch) {
     C.ws = Object.assign({}, C.ws, patch); paintTools();
@@ -331,10 +359,17 @@
     saveWs({ root: v });
   };
   const currentModel = () => el('chModel').value === '__custom' ? el('chModelCustom').value.trim() : el('chModel').value;
-  root.querySelectorAll('.chPv').forEach(b => b.onclick = () => {
-    if (b.dataset.pv === 'api' && !C.cfg.api.key_set) { toast('أضف مفتاح Anthropic API أولاً من ⚙ الإعدادات', 'warn'); openSettings(); return; }
-    C.provider = b.dataset.pv; C.tools = C.provider === 'api' ? C.tools : defaultTools(C.provider); root.querySelectorAll('.chPv').forEach(x => x.classList.toggle('on', x === b)); paintTools(); paintUsage();
-  });
+  function manageAccounts() {
+    window.HubProviders.open(async () => { C.modelLists = {}; try { await refreshCfg(); } catch (err) { return; } if (!curAccount()) { C.account = 'cli:default'; C.provider = 'cli'; paintModels(null); } paintAccounts(); loadModelList(curAccount() || {}); paintTools(); });
+  }
+  el('chAccount').onchange = () => {
+    const v = el('chAccount').value;
+    if (v === '__manage') { el('chAccount').value = C.account; manageAccounts(); return; }
+    const was = C.provider, model = currentModel();
+    C.account = v; C.provider = v.split(':')[0]; C.tools = defaultTools(C.provider);
+    paintModels(isClaude(was) && isClaude(C.provider) ? model : null); paintTools(); paintUsage();
+    if (!currentModel()) el('chModelCustom').focus();
+  };
   el('chModel').onchange = () => { el('chModelCustom').classList.toggle('hidden', el('chModel').value !== '__custom'); if (el('chModel').value === '__custom') el('chModelCustom').focus(); };
 
   // ── فتح محادثة ───────────────────────────────────────────────────────────────
@@ -359,7 +394,7 @@
     el('chTitle').textContent = c.name || '(بلا عنوان)';
     el('chDelete').classList.toggle('hidden', c.origin !== 'hub'); el('chExtract').classList.remove('hidden');
     el('chProject').value = c.project_uuid || '';
-    paintControls({ provider: c.provider, model: c.model, effort: c.effort, ws: c.workspace || null });
+    paintControls({ provider: c.provider, account: c.account, model: c.model, effort: c.effort, ws: c.workspace || null });
     C.shownFrom = Math.max(0, c.messages.length - PAGE);
     paintMessages(); toBottom(); paintHeader(); paintAtts(); loadList(); paintBanner();
     if (running) attachLive(uuid, 0);
@@ -511,7 +546,7 @@
   function liveStart(convUuid) {
     const wrap = document.createElement('div');
     wrap.className = 'chMsg px-1';
-    wrap.innerHTML = '<div class="text-xs mb-1 flex gap-2"><span class="font-bold" style="color:' + ORANGE + '">Claude</span><span class="chLiveStatus text-slate-500"></span></div><div class="chLiveBody caret"></div>';
+    wrap.innerHTML = '<div class="text-xs mb-1 flex gap-2"><span class="chWho font-bold" style="color:' + ORANGE + '">' + (isClaude(C.provider) ? 'Claude' : '<span dir="ltr">' + e(modelName(currentModel())) + '</span>') + '</span><span class="chLiveStatus text-slate-500"></span></div><div class="chLiveBody caret"></div>';
     el('chMsgs').appendChild(wrap);
     C.live = { conv: convUuid, wrap, body: wrap.querySelector('.chLiveBody'), blocks: [], raf: 0, closed: false };
     return C.live;
@@ -539,7 +574,7 @@
     d.className = 'chAppr rounded-lg border my-2 text-xs'; d.dataset.aid = ev.approval_id;
     d.style.cssText = 'border-color:#b45309;background:#1c1206';
     const mins = Math.max(1, Math.round((ev.expires_at - Date.now()) / 60000));
-    d.innerHTML = '<div class="px-3 pt-2 font-semibold text-amber-200" dir="auto">✋ يطلب Claude موافقتك: ' + (TOOL_ICON[ev.name] || '🔧') +
+    d.innerHTML = '<div class="px-3 pt-2 font-semibold text-amber-200" dir="auto">✋ يطلب النموذج موافقتك: ' + (TOOL_ICON[ev.name] || '🔧') +
         ' <span class="mono" dir="ltr">' + e(ev.name) + '</span> <span class="mono text-slate-300" dir="ltr">' + e(ev.name === 'run_command' || ev.name === 'Bash' ? '' : ev.target || '') + '</span>' +
         (ev.info ? ' <span class="text-slate-400">(' + e(ev.info) + ')</span>' : '') + '</div>' +
       (ev.escalate ? '<div class="px-3 text-amber-300" dir="auto">⚠️ يتطلب موافقة يدوية حتى في الوضع التلقائي: ' + e(ev.escalate) + '</div>' : '') +
@@ -584,6 +619,7 @@
       const c = (L.tools || []).find(x => x.id === ev.tool_use_id); if (c) { c.awaiting = false; c.approval = ev.decision; paintLiveTools(L); }
       return;
     }
+    if (ev.type === 'account') { C.account = ev.account; paintAccounts(); toast(ev.message, 'warn'); L.blocks.forEach(b => b && b.el && b.el.remove()); L.blocks = []; return; }
     if (ev.type === 'status') { L.wrap.querySelector('.chLiveStatus').textContent = ev.text; return; }
     if (ev.type === 'block_start') { L.blocks[ev.index] = { type: ev.block.type, text: '', el: liveBlockEl(L, ev) }; return; }
     const b = L.blocks[ev.index];
@@ -651,10 +687,10 @@
     const atts = C.atts.filter(a => a.id);
     if (!text && !atts.length) return;
     const model = currentModel();
-    if (!model) { toast('اكتب اسم الموديل المخصص', 'warn'); return; }
+    if (!model) { toast('اختر الموديل أو اكتب اسمه', 'warn'); el('chModelCustom').focus(); return; }
     let conv;
     try { conv = await ensureConv(); } catch (err) { toast(err.message, 'err'); return; }
-    const body = Object.assign({ text, attachment_ids: atts.map(a => a.id), provider: C.provider, model, effort: el('chEffort').value }, toolBody());
+    const body = Object.assign({ text, attachment_ids: atts.map(a => a.id), provider: C.provider, account: C.account, model, effort: el('chEffort').value }, toolBody());
     const L0 = el('chMsgs').querySelector('.py-16'); if (L0 && !conv.messages.length) el('chMsgs').innerHTML = '';
     const um = { id: 'pending', sender: 'human', created_at: new Date().toISOString().slice(0, 19), text, _pending: true,
                  blocks: [{ type: 'text', text }].filter(b => b.text).concat(atts.map(a => ({ type: 'file', kind: a.kind, title: a.filename, attachment_id: a.id }))) };
@@ -706,7 +742,7 @@
     if (!last) return;
     const model = currentModel();
     if (kind === 'retry' && !model) { toast('اكتب اسم الموديل المخصص', 'warn'); return; }
-    const body = kind === 'retry' ? Object.assign({ provider: C.provider, model, effort: el('chEffort').value }, toolBody()) : {};
+    const body = kind === 'retry' ? Object.assign({ provider: C.provider, account: C.account, model, effort: el('chEffort').value }, toolBody()) : {};
     root.querySelectorAll('.chActs').forEach(x => x.remove());
     const oldNode = el('chMsgs').querySelector('.chMsg[data-id="' + CSS.escape(last.id) + '"]');
     if (kind === 'retry' && oldNode) oldNode.style.display = 'none';
@@ -755,7 +791,7 @@
   const usd = x => '$' + (+x || 0).toFixed(2);
   const ktok = n => (n || 0) >= 1e6 ? ((n / 1e6).toFixed(1) + 'M') : (Math.round((n || 0) / 1000) + 'K');
   async function refreshUsage() {
-    try { C.usage = await api('GET', '/api/chat/usage'); } catch (err) { C.usage = null; }
+    try { C.usage = await api('GET', '/api/chat/usage'); C.usageAcc = (await api('GET', '/api/chat/usage/accounts')).accounts; } catch (err) { C.usage = C.usage || null; C.usageAcc = C.usageAcc || {}; }
     paintUsage();
   }
   function paintUsage() {
@@ -764,7 +800,10 @@
     if (!U) { b.classList.add('hidden'); return; }
     b.classList.remove('hidden');
     let warn = false;
-    if (C.provider === 'api') {
+    if (!['cli:default', 'api:anthropic'].includes(C.account)) {
+      const a = (C.usageAcc || {})[C.account] || { today_tokens: 0, usd: 0 };
+      b.textContent = '📊 اليوم: ' + ktok(a.today_tokens) + ' توكن' + (a.usd ? ' · 7 أيام: ' + usd(a.usd) : '');
+    } else if (C.provider === 'api') {
       const a = U.api;
       b.textContent = (a.remaining_usd != null ? '💰 المتبقي: ' + usd(a.remaining_usd) : '💰 الرصيد غير مضبوط') + ' · اليوم: ' + usd(a.today_usd);
       warn = a.remaining_pct != null && a.remaining_pct < 20;
@@ -779,6 +818,14 @@
   function resetText(ts) {
     if (!ts) return '';
     try { return new Date(ts * 1000).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' }); } catch (err) { return String(ts); }
+  }
+  function otherUsage(row, tbl, tokCols) {
+    const rows = Object.entries(C.usageAcc || {}).filter(([ref]) => !['cli:default', 'api:anthropic'].includes(ref));
+    if (!rows.length) return '';
+    return '<div class="rounded-lg border border-slate-800 p-3"><div class="font-semibold">الحسابات الأخرى — آخر 7 أيام</div>' +
+      tbl(['الحساب', 'ردود', 'إدخال', 'إخراج', 'كتابة كاش', 'قراءة كاش', 'التكلفة'], rows.map(([ref, x]) => row(['<span dir="auto">' + e(x.label || ref) + '</span>', x.messages, ...tokCols(x),
+        x.usd ? usd(x.usd) + (x.unpriced ? '+' : '') : '—'])).join('')) +
+      '<div class="text-xs text-slate-500 mt-1">التكلفة تظهر لما أعاد المزوّد تكلفته أو له سعر في جدول الأسعار.</div></div>';
   }
   async function openUsage() {
     await refreshUsage();
@@ -818,7 +865,7 @@
         '<div class="text-xs mt-3 space-y-1"><div class="text-slate-400">آخر حالة حد' + (rl.info_at ? ' (' + e(H().fmt(rl.info_at)) + ')' : '') + ':</div>' +
           (winTxt || '<div class="text-slate-500">لم تُسجَّل بعد؛ تظهر بعد أول رد عبر CLI.</div>') +
           (rl.limit_error ? '<div class="text-amber-300">⚠️ ' + e(rl.limit_error) + ' <span class="text-slate-500">(' + e(H().fmt(rl.limit_error_at)) + ')</span></div>' : '') +
-        '</div></div></div>', '', m => {
+        '</div></div>' + otherUsage(row, tbl, tokCols) + '</div>', '', m => {
         const q = id => m.querySelector('#' + id);
         const setBudget = async v => {
           try { await api('PUT', '/api/chat/settings', { api_budget_usd: v }); toast('حُدّث الرصيد', 'ok'); closeModal(); openUsage(); } catch (err) { toast(err.message, 'err'); }
@@ -833,21 +880,25 @@
   async function openSettings() {
     await refreshCfg(); await refreshUsage();
     C.prices = (C.usage && C.usage.prices) || {};
-    const c = C.cfg, s = c.settings;
+    const c = C.cfg, s = c.settings, defAcc = s.account || { cli: 'cli:default', api: 'api:anthropic' }[s.provider] || '';
     const opt = (v, cur, label) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + e(label || v) + '</option>';
     modal('⚙ إعدادات المحادثة',
       '<div class="space-y-4 text-sm">' +
       '<div class="rounded-lg border border-slate-800 p-3 space-y-1"><div class="font-semibold">Claude CLI (الاشتراك)</div>' +
         '<div class="text-xs text-slate-400 mono" dir="ltr">' + e(c.cli.path || 'غير موجود') + ' · ' + e(c.cli.version || '') + '</div>' +
         '<div class="text-xs text-slate-500">يعمل بتسجيل دخول claude الحالي؛ ANTHROPIC_API_KEY يُحذف من بيئته حتى لا يُحسب على API.</div></div>' +
-      '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="font-semibold">مفتاح Anthropic API</div>' +
+      '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="flex items-center gap-2"><div class="font-semibold">الحسابات والنماذج</div>' +
+        '<button id="sManage" class="btn bg-slate-800 hover:bg-slate-700 text-xs mr-auto">إدارة الحسابات</button></div>' +
+        '<label class="flex items-start gap-2 text-xs text-slate-400"><input id="sFb" type="checkbox"' + (s.auto_fallback ? ' checked' : '') + '><span>عند بلوغ حساب حدّه، أعد الطلب تلقائياً بحساب آخر يقدّم الموديل نفسه. (قبل أن يبدأ الرد فقط، ويظهر لك التبديل)</span></label></div>' +
+      '<div class="rounded-lg border border-slate-800 p-3 space-y-2"><div class="font-semibold">مفتاح Anthropic API الأساسي</div>' +
         '<div class="text-xs text-slate-400">' + (c.api.key_set ? 'محفوظ: <span class="mono" dir="ltr">' + e(c.api.key_hint) + '</span>' : 'لا مفتاح محفوظ') +
           ' · يُحفظ في data/secrets.json (صلاحية 600) ولا يُعرض كاملاً أبداً.' + (c.api.sdk ? '' : ' <span class="text-red-300">حزمة anthropic غير مثبتة.</span>') + '</div>' +
         '<div class="flex gap-2"><input id="sKey" type="password" autocomplete="off" class="field text-xs mono" dir="ltr" placeholder="sk-ant-…">' +
           '<button id="sKeySave" class="btn text-slate-950 text-xs" style="background:' + ORANGE + '">حفظ</button>' +
           (c.api.key_set ? '<button id="sKeyDel" class="btn bg-red-950 hover:bg-red-900 text-red-200 text-xs">حذف</button>' : '') + '</div></div>' +
       '<div class="grid grid-cols-2 gap-3">' +
-        '<label class="space-y-1"><div class="text-xs text-slate-400">المزوّد الافتراضي</div><select id="sProv" class="field text-sm">' + opt('cli', s.provider, 'Claude CLI') + opt('api', s.provider, 'API Key') + '</select></label>' +
+        '<label class="space-y-1"><div class="text-xs text-slate-400">الحساب الافتراضي</div><select id="sAcc" class="field text-sm">' +
+          (c.accounts || []).filter(a => a.ready || a.ref === defAcc).map(a => opt(a.ref, defAcc, (a.provider === 'cli' ? 'Claude CLI · ' : '') + a.label)).join('') + '</select></label>' +
         '<label class="space-y-1"><div class="text-xs text-slate-400">الموديل الافتراضي</div><input id="sModel" class="field text-sm mono" dir="ltr" value="' + e(s.model) + '"></label>' +
         '<label class="space-y-1"><div class="text-xs text-slate-400">مستوى التفكير الافتراضي</div><select id="sEffort" class="field text-sm">' + c.efforts.map(x => opt(x, s.effort)).join('') + '</select></label>' +
         '<label class="space-y-1"><div class="text-xs text-slate-400">حد ملفات المعرفة المحقونة (محارف)</div><input id="sKb" type="number" class="field text-sm" value="' + s.knowledge_budget + '"></label>' +
@@ -879,6 +930,7 @@
       '</div>',
       '<button id="sSave" class="btn text-slate-950" style="background:' + ORANGE + '">حفظ الإعدادات</button>', m => {
         const q = id => m.querySelector('#' + id);
+        q('sManage').onclick = () => { closeModal(); manageAccounts(); };
         q('sKeySave').onclick = async () => {
           try { await api('PUT', '/api/chat/api-key', { key: q('sKey').value }); toast('حُفظ المفتاح', 'ok'); closeModal(); openSettings(); } catch (err) { toast(err.message, 'err'); }
         };
@@ -896,7 +948,7 @@
         };
         q('sSave').onclick = async () => {
           try {
-            const body = { provider: q('sProv').value, model: q('sModel').value.trim(), effort: q('sEffort').value,
+            const body = { account: q('sAcc').value, auto_fallback: q('sFb').checked, model: q('sModel').value.trim(), effort: q('sEffort').value,
               knowledge_budget: +q('sKb').value, history_budget: +q('sHb').value, memory_model: q('sMm').value.trim(), auto_memory: q('sAm').value === '1',
               auto_memory_idle_min: +q('sIdle').value, api_prices: readPrices(),
               api_tools_root: q('sRoot').value.trim(), api_tools_max_rounds: +q('sRounds').value,
@@ -1023,7 +1075,7 @@
     modal('🧠 مراجعة تحديث الذاكرة — ' + e(p.conversation_name || ''),
       (p.changes && p.changes.length ? '<div class="mb-3"><div class="text-xs text-slate-400 mb-1">التغييرات المقترحة:</div><ul class="list-disc pr-5 text-sm space-y-0.5">' + p.changes.map(c => '<li dir="auto">' + e(c) + '</li>').join('') + '</ul></div>' : '') +
       sec('global', '🌐 الذاكرة العامة (GLOBAL_MEMORY.md)', p.global) + sec('project', '📁 ذاكرة المشروع: ' + e(p.project ? p.project.name : ''), p.project) +
-      '<div class="text-xs text-slate-500">' + e(p.provider === 'api' ? 'API' : 'Claude CLI') + ' · ' + e(p.model) + ' · ' + (p.source === 'auto' ? 'اقتراح تلقائي بعد السكون' : 'طلب يدوي') + '</div>',
+      '<div class="text-xs text-slate-500">' + e(p.account_label || PROVIDER_LABEL[p.provider] || p.provider) + ' · ' + e(p.model) + ' · ' + (p.source === 'auto' ? 'اقتراح تلقائي بعد السكون' : 'طلب يدوي') + '</div>',
       '<button id="pApply" class="btn text-slate-950" style="background:' + ORANGE + '">اعتماد المحدَّد</button><button id="pDismiss" class="btn bg-slate-800 hover:bg-slate-700">تجاهل</button>', m => {
         const q = id => m.querySelector('#' + id);
         ['global', 'project'].forEach(k => { if (q('pt_' + k)) q('pt_' + k).value = p[k].after; });
@@ -1045,7 +1097,7 @@
     const b = el('chExtract'), label = b.textContent;
     b.disabled = true; b.textContent = '🧠 يستخرج…';
     try {
-      const r = await api('POST', '/api/chat/conversations/' + encodeURIComponent(C.conv.uuid) + '/memory/extract', { provider: C.provider });
+      const r = await api('POST', '/api/chat/conversations/' + encodeURIComponent(C.conv.uuid) + '/memory/extract', { provider: C.provider, account: C.account, model: isClaude(C.provider) ? undefined : currentModel() });
       if (r.status === 'empty') toast('لا قرارات أو معلومات جديدة تستحق الحفظ في هذه المحادثة', 'info');
       else { await refreshProposals(); reviewProposal(r); }
     } catch (err) { toast(err.message, 'err'); }
