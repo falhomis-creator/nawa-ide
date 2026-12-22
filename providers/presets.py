@@ -5,9 +5,11 @@ none_ok  يقبل ‎reasoning_effort: "none"‎ (OpenAI ترفض الأدوات
 echo     إعادة تفكير الردود السابقة في الطلب: "reasoning_content" (إلزامي عند DeepSeek مع الأدوات، وموصى به عند GLM)
          | "reasoning_details" (OpenRouter)
 key_url  طلب مجاني يثبت المفتاح حين تكون ‎/models‎ عامة
+api      الواجهة حين يكون حقل الحساب ‎api = auto‎: "responses" لـ OpenAI نفسها؛ غيابه = Chat Completions (كل ما عداها)
 """
 PRESETS = {
-    "openai": {"label": "OpenAI", "provider": "openai", "base_url": "https://api.openai.com/v1", "effort": "reasoning_effort", "none_ok": True},
+    "openai": {"label": "OpenAI", "provider": "openai", "base_url": "https://api.openai.com/v1", "effort": "reasoning_effort", "none_ok": True,
+               "api": "responses"},
     "deepseek": {"label": "DeepSeek", "provider": "openai", "base_url": "https://api.deepseek.com", "effort": "reasoning_effort",
                  "echo": "reasoning_content"},
     "zai": {"label": "GLM / Z.ai", "provider": "openai", "base_url": "https://api.z.ai/api/paas/v4", "echo": "reasoning_content",
@@ -30,4 +32,4 @@ PRESETS = {
 
 def public_presets() -> list:
     return [{"id": k, "label": p["label"], "provider": p["provider"], "base_url": p["base_url"], "hint": p.get("hint", ""),
-             "key_optional": bool(p.get("key_optional")), "editable_url": bool(p.get("editable_url"))} for k, p in PRESETS.items()]
+             "key_optional": bool(p.get("key_optional")), "editable_url": bool(p.get("editable_url")), "api": p.get("api", "chat")} for k, p in PRESETS.items()]

@@ -5,6 +5,7 @@
   store         ‎data/provider-accounts.json‎ (بلا مفاتيح) و ‎data/secrets.json‎ (المفاتيح وحدها، 0600)
   registry      قائمة موحّدة: حسابات Claude CLI + مفتاح Anthropic القديم + حسابات المزوّدين
   openai_compat محوّل واحد لكل واجهة متوافقة مع OpenAI Chat Completions
+  openai_responses محوّل OpenAI Responses API (تفكير مع أدوات، بلا حالة عند المزوّد)؛ يُختار بحقل الحساب ‎api‎
   gemini_api    محوّل Gemini المباشر (streamGenerateContent)
   anthropic_api قائمة نماذج Anthropic وفحص مفتاحها (البث نفسه في chat_module._run_api)
   agent         حلقة الأدوات العامة للمحوّلات (الأدوات والموافقات تُنفَّذ في chat_module)

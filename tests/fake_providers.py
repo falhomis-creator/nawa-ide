@@ -21,6 +21,12 @@ class FakeServer:
             def log_message(self, *a):
                 pass
 
+            def handle(self):               # العميل يغلق فور آخر حدث: قطعٌ متوقَّع لا يُطبع أثره
+                try:
+                    super().handle()
+                except ConnectionError:
+                    pass
+
             def _serve(self):
                 n = int(self.headers.get("content-length") or 0)
                 raw = self.rfile.read(n) if n else b""
@@ -114,6 +120,56 @@ def oa_tools(*calls, think=None, text="", finish="tool_calls"):
         for k in range(0, len(raw), 6):
             out.append(oa({"tool_calls": [{"index": i, "function": {"arguments": raw[k:k + 6]}}]}))
     return {"sse": out + [oa(finish=finish), oa(usage=OA_USAGE), "[DONE]"]}
+
+
+# ── OpenAI Responses ─────────────────────────────────────────────────────────────────────────────────────
+RS_USAGE = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 40}, "output_tokens": 20,
+            "output_tokens_details": {"reasoning_tokens": 8}, "total_tokens": 120}
+
+
+def rs(*items, usage=RS_USAGE, status="completed", reason=None, done=True):
+    """بث Responses لعناصر الرد بالترتيب. العنصر: ("reasoning", ملخّص أو قائمة أجزاء, encrypted) · ("text", نص) ·
+    ("call", call_id, name, args) — الوسائط dict أو نص خام. الأحداث كما يبثها المزوّد: ‎type‎ داخل ‎data‎ مع ‎sequence_number‎."""
+    base = {"id": "resp_1", "object": "response", "model": "served-model", "status": "in_progress", "output": []}
+    out, output = [{"type": "response.created", "response": base}, {"type": "response.in_progress", "response": base}], []
+    for n, it in enumerate(items):
+        kind = it[0]
+        if kind == "reasoning":
+            rid, parts = f"rs_{n}", it[1] if isinstance(it[1], list) else ([it[1]] if it[1] else [])
+            out.append({"type": "response.output_item.added", "output_index": n, "item": {"id": rid, "type": "reasoning", "summary": []}})
+            for k, s in enumerate(parts):
+                out.append({"type": "response.reasoning_summary_part.added", "item_id": rid, "output_index": n, "summary_index": k,
+                            "part": {"type": "summary_text", "text": ""}})
+                out += [{"type": "response.reasoning_summary_text.delta", "item_id": rid, "output_index": n, "summary_index": k, "delta": s[i:i + 5]}
+                        for i in range(0, len(s), 5)]
+                out.append({"type": "response.reasoning_summary_text.done", "item_id": rid, "output_index": n, "summary_index": k, "text": s})
+            item = {"id": rid, "type": "reasoning", "summary": [{"type": "summary_text", "text": s} for s in parts],
+                    **({"encrypted_content": it[2]} if len(it) > 2 and it[2] else {})}
+        elif kind == "text":
+            mid = f"msg_{n}"
+            out.append({"type": "response.output_item.added", "output_index": n,
+                        "item": {"id": mid, "type": "message", "role": "assistant", "status": "in_progress", "content": []}})
+            out.append({"type": "response.content_part.added", "item_id": mid, "output_index": n, "content_index": 0,
+                        "part": {"type": "output_text", "text": "", "annotations": []}})
+            out += [{"type": "response.output_text.delta", "item_id": mid, "output_index": n, "content_index": 0, "delta": it[1][i:i + 7]}
+                    for i in range(0, len(it[1]), 7)]
+            out.append({"type": "response.output_text.done", "item_id": mid, "output_index": n, "content_index": 0, "text": it[1]})
+            item = {"id": mid, "type": "message", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": it[1], "annotations": []}]}
+        else:
+            fid, raw = f"fc_{n}", it[3] if isinstance(it[3], str) else json.dumps(it[3], ensure_ascii=False)
+            out.append({"type": "response.output_item.added", "output_index": n,
+                        "item": {"id": fid, "type": "function_call", "call_id": it[1], "name": it[2], "arguments": "", "status": "in_progress"}})
+            out += [{"type": "response.function_call_arguments.delta", "item_id": fid, "output_index": n, "delta": raw[i:i + 6]}
+                    for i in range(0, len(raw), 6)]
+            out.append({"type": "response.function_call_arguments.done", "item_id": fid, "output_index": n, "arguments": raw})
+            item = {"id": fid, "type": "function_call", "call_id": it[1], "name": it[2], "arguments": raw, "status": "completed"}
+        out.append({"type": "response.output_item.done", "output_index": n, "item": item})
+        output.append(item)
+    if done:
+        final = {**base, "status": status, "output": output, "usage": usage, **({"incomplete_details": {"reason": reason}} if reason else {})}
+        out.append({"type": "response." + status, "response": final})
+    return {"sse": [{**ev, "sequence_number": i} for i, ev in enumerate(out)]}
 
 
 # ── Gemini ───────────────────────────────────────────────────────────────────────────────────────────────

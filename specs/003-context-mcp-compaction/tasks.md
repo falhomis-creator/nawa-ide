@@ -159,12 +159,12 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_providers tests.test_think_split`
 - `.venv/bin/python -W ignore -m unittest tests.test_chat tests.test_agent`
 
-- [ ] T050 مراجعة عقد Responses API على الوثائق الرسمية وتثبيته في `plan.md` §5.3
-- [ ] T051 `providers/openai_responses.py`: تحويل الرسائل والأدوات إلى عناصر `input` والدوال
-- [ ] T052 قراءة البث إلى كتل `text` و `thinking` و `tool_use` وإعادة عناصر التفكير المشفّرة
-- [ ] T053 حقل الحساب `api` واختيار المحوّل في `Registry.adapter`
-- [ ] T054 مفتاح الواجهة في نموذج الحساب
-- [ ] T055 خادم وهمي لـ `/responses` والاختبارات ومصفوفة التوافق الخلفي
+- [x] T050 مراجعة عقد Responses API على الوثائق الرسمية وتثبيته في `plan.md` §5.3
+- [x] T051 `providers/openai_responses.py`: تحويل الرسائل والأدوات إلى عناصر `input` والدوال
+- [x] T052 قراءة البث إلى كتل `text` و `thinking` و `tool_use` وإعادة عناصر التفكير المشفّرة
+- [x] T053 حقل الحساب `api` واختيار المحوّل في `Registry.adapter`
+- [x] T054 مفتاح الواجهة في نموذج الحساب
+- [x] T055 خادم وهمي لـ `/responses` والاختبارات ومصفوفة التوافق الخلفي
 
 ## المهمة 7 — عميل MCP الموحّد وبوابته
 

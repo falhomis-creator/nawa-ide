@@ -47,8 +47,12 @@
       '<label><span>الموديل الافتراضي</span><input name="default_model" class="field text-sm mono" dir="ltr" list="pvModels" autocomplete="off" value="' + e(a.default_model) + '"></label>' +
       (p.editable_url ? '<label><span>Base URL</span><input name="base_url" class="field text-sm mono" dir="ltr" value="' + e(a.base_url) + '"></label>' : '') +
       '<label><span>مفتاح جديد (اتركه فارغاً لإبقاء الحالي)</span><input name="key" type="password" autocomplete="off" class="field text-sm mono" dir="ltr" placeholder="' + e(a.key_hint || '') + '"></label>' +
-      '<label><span>الأولوية عند التبديل التلقائي (الأصغر أولاً)</span><input name="priority" type="number" lang="en" min="0" max="999" class="field text-sm mono" dir="ltr" value="' + a.priority + '"></label></div>' +
-      '<datalist id="pvModels"></datalist>' +
+      '<label><span>الأولوية عند التبديل التلقائي (الأصغر أولاً)</span><input name="priority" type="number" lang="en" min="0" max="999" class="field text-sm mono" dir="ltr" value="' + a.priority + '"></label>' +
+      // 003 T6: واجهة OpenAI لكل حساب — Responses تجمع التفكير والأدوات في نماذج التفكير الحديثة؛ Chat Completions لكل المتوافقين
+      (a.provider === 'openai' ? '<label title="تلقائي: Responses لحساب OpenAI نفسها، و Chat Completions لكل مزوّد متوافق آخر"><span>واجهة الطلب</span><select name="api" class="field text-sm">' +
+        [['auto', 'تلقائي (' + (p.api === 'responses' ? 'Responses' : 'Chat Completions') + ')'], ['chat', 'Chat Completions'], ['responses', 'Responses']]
+          .map(o => '<option value="' + o[0] + '"' + ((a.api || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>' : '') +
+      '</div><datalist id="pvModels"></datalist>' +
       '<div class="flex items-center gap-4 flex-wrap"><label class="flex items-center gap-2 text-sm"><input name="enabled" type="checkbox"' + (a.enabled ? ' checked' : '') + '> مفعّل</label>' +
       // B-5: نماذج تكتب تفكيرها داخل <think> في بداية النص (DeepSeek، Qwen، محلية…) — يُفصل إلى كتلة تفكير مطويّة
       (a.provider === 'openai' ? '<label class="flex items-center gap-2 text-sm" title="auto: وسم <think> في بداية الرد يُعرض ككتلة تفكير مطويّة ولا يُعاد إرساله للنموذج. أطفئه إن كان النموذج يكتب الوسم كنص عادي">' +
@@ -120,6 +124,7 @@
       if (f.base_url) body.base_url = f.base_url.value.trim();
       if (f.key.value.trim()) body.key = f.key.value.trim();
       if (f.think_tags) body.think_tags = f.think_tags.checked ? 'auto' : 'off';
+      if (f.api) body.api = f.api.value;
       try { await api('PATCH', ref(r), body); toast('حُفظ', 'ok'); S.edit = null; await changed(); } catch (err) { toast(err.message, 'err'); }
     };
   }

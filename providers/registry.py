@@ -16,6 +16,7 @@ from .anthropic_api import AnthropicAdapter
 from .base import CLI_DEFAULT, LEGACY_API, MODEL_RE, PROVIDERS, Account, Adapter, ProviderError
 from .gemini_api import GeminiAdapter
 from .openai_compat import OpenAICompatAdapter
+from .openai_responses import OpenAIResponsesAdapter
 from .presets import PRESETS, public_presets
 from .store import JsonStore, Secrets
 
@@ -25,8 +26,16 @@ KEY_RE = re.compile(r"^[\x21-\x7e]{4,1000}$")           # ترويسة HTTP: ‏
 MAX_ACCOUNTS = 60
 MAX_MODELS = 3000
 FIELDS = ("id", "provider", "label", "preset", "base_url", "enabled", "priority", "default_model", "models", "models_at", "last_check",
-          "created", "think_tags")
+          "created", "think_tags", "api")
 THINK_TAGS = ("auto", "off")            # حقل اختياري: غيابه في ملف قائم = auto
+APIS = ("auto", "chat", "responses")    # حقل اختياري لحسابات OpenAI-compat: غيابه = auto
+
+
+def api_of(acc: Account) -> str:
+    """الواجهة الفعلية لحساب OpenAI-compat: اختيار المالك، وإلا ما يحدده الإعداد المسبق (Responses لـ OpenAI وحدها)."""
+    if acc.provider != "openai":
+        return ""
+    return acc.api if acc.api in ("chat", "responses") else PRESETS.get(acc.preset, {}).get("api", "chat")
 
 
 def now() -> str:
@@ -151,14 +160,14 @@ class Registry:
         key = self.key(acc)
         if not key and not PRESETS.get(acc.preset, {}).get("key_optional"):
             raise ProviderError(f"لا مفتاح محفوظاً للحساب «{acc.label}»", "auth", 409)
-        return cls(acc, key)
+        return (OpenAIResponsesAdapter if api_of(acc) == "responses" else cls)(acc, key)
 
     # ── العرض (بلا مفاتيح) ───────────────────────────────────────────────────────────────────────────
     def view(self, acc: Account, models: bool = False) -> dict:
         key = self.key(acc)
         out = {"ref": acc.ref, "id": acc.id, "provider": acc.provider, "label": acc.label, "preset": acc.preset, "base_url": acc.base_url,
                "enabled": acc.enabled, "priority": acc.priority, "default_model": acc.default_model, "ready": self.ready(acc),
-               "think_tags": acc.think_tags,
+               "think_tags": acc.think_tags, "api": acc.api, "api_effective": api_of(acc),
                "key_set": bool(key), "key_hint": mask(key), "models_count": len(acc.models), "models_at": acc.models_at,
                "last_check": acc.last_check,
                "managed_by": "accounts" if acc.provider == "cli" else ("chat-key" if acc.ref == LEGACY_API else "providers")}
@@ -211,6 +220,12 @@ class Registry:
             raise ProviderError("think_tags: auto أو off")
         return v
 
+    @staticmethod
+    def _api(v, provider: str) -> str:
+        if v not in APIS or (provider != "openai" and v != "auto"):
+            raise ProviderError("api: auto أو chat أو responses (لحسابات OpenAI المتوافقة فقط)")
+        return v
+
     def add(self, body: dict) -> dict:
         preset = PRESETS.get(str(body.get("preset") or ""))
         if preset is None:
@@ -229,6 +244,8 @@ class Registry:
                "default_model": self._model(body.get("default_model")), "models": [], "models_at": None, "last_check": None, "created": now()}
         if "think_tags" in body:
             row["think_tags"] = self._think_tags(body["think_tags"])
+        if "api" in body:
+            row["api"] = self._api(body["api"], preset["provider"])
 
         def mutate(d):
             rows = d.setdefault("accounts", [])
@@ -273,6 +290,8 @@ class Registry:
                 r["default_model"] = self._model(body["default_model"])
             if "think_tags" in body:
                 r["think_tags"] = self._think_tags(body["think_tags"])
+            if "api" in body:
+                r["api"] = self._api(body["api"], acc.provider)
             if key:
                 self.secrets.put(acc.id, key)
                 r["last_check"] = None

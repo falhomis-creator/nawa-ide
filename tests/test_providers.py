@@ -16,11 +16,11 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import test_chat as tc  # noqa: E402 — يضبط البيئة المؤقتة و claude الوهمي قبل استيراد الخادم
-from fake_providers import FakeServer, gm, http_err, oa, oa_text, oa_tools  # noqa: E402
+from fake_providers import FakeServer, gm, http_err, oa, oa_text, oa_tools, rs  # noqa: E402
 import archive_module as am  # noqa: E402
 import chat_module as cm  # noqa: E402
 import project_tools as ptools  # noqa: E402
-from providers import gemini_api, openai_compat, transport  # noqa: E402
+from providers import gemini_api, openai_compat, openai_responses, transport  # noqa: E402
 from providers.base import Account, Cancelled, NullSink, ProviderError, TurnRequest  # noqa: E402
 from providers.registry import Registry, mask, normalize_base_url  # noqa: E402
 
@@ -57,6 +57,7 @@ class Base(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(prefix="prov-", dir=tc.ROOT))
         self.servers = []
         openai_compat._LEARNED.clear()
+        openai_responses._LEARNED.clear()
         gemini_api._LEARNED.clear()
         for k in [k for k in os.environ if k.startswith("FAKE_CLAUDE_") and k not in ("FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SESSIONS")]:
             os.environ.pop(k)
@@ -322,6 +323,215 @@ class OpenAICompatTest(Base):
 
 
 # ══ Gemini ═══════════════════════════════════════════════════════════════════════════════════════════════
+class OpenAIResponsesTest(Base):
+    """003 T6 — محوّل Responses: الطلب، قراءة البث، إعادة عناصر التفكير، التنازل عن مستوى التفكير، الأخطاء."""
+
+    def adapter(self, server, preset="openai", key=KEY):
+        return openai_responses.OpenAIResponsesAdapter(Account("t", "openai", "T", preset=preset, base_url=server.url), key)
+
+    def req(self, **kw):
+        return TurnRequest(**{"model": "m", "system": "sys", "messages": [user("hi")], **kw})
+
+    def test_request_shape_and_stream_blocks(self):
+        s = self.serve([rs(("reasoning", ["أفكر في الجواب", "ثم أقرر"], "ENC-1"), ("text", "مرحباً بك هنا"))])
+        rec, defs = Rec(), ptools.tool_defs("read")
+        r = self.adapter(s).stream(self.req(tools=defs, effort="high"), rec, {})
+        item = {"id": "rs_0", "summary": [{"type": "summary_text", "text": "أفكر في الجواب"}, {"type": "summary_text", "text": "ثم أقرر"}],
+                "encrypted_content": "ENC-1"}
+        self.assertEqual(r.blocks, [{"type": "thinking", "thinking": "أفكر في الجواب\n\nثم أقرر", "item": item}, {"type": "text", "text": "مرحباً بك هنا"}])
+        self.assertEqual((r.stop_reason, r.model, r.cost), ("end_turn", "served-model", None))
+        self.assertEqual(r.usage, {"input_tokens": 60, "output_tokens": 20, "cache_read_input_tokens": 40})
+        self.assertEqual([e for e in rec.ev if e[0] != "delta"], [("start", 0, "thinking"), ("stop", 0), ("start", 1, "text"), ("stop", 1)])
+        q = s.requests[0]
+        self.assertEqual((q["path"], q["headers"]["authorization"]), ("/v1/responses", f"Bearer {KEY}"))
+        b = q["body"]
+        self.assertEqual(set(b), {"model", "input", "stream", "store", "instructions", "tools", "reasoning", "include"})
+        self.assertEqual((b["model"], b["instructions"], b["stream"], b["store"]), ("m", "sys", True, False))     # بلا حالة عند المزوّد
+        self.assertEqual(b["input"], [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
+        self.assertEqual((b["reasoning"], b["include"]), ({"effort": "high", "summary": "auto"}, ["reasoning.encrypted_content"]))   # AC-2.5: أدوات مع تفكير
+        self.assertEqual(b["tools"][0], {"type": "function", "name": defs[0]["name"], "description": defs[0]["description"],
+                                         "parameters": defs[0]["input_schema"], "strict": False})
+        self.assertEqual([t["name"] for t in b["tools"]], [d["name"] for d in defs])
+
+    def test_tool_calls_and_encrypted_reasoning_round_trip(self):
+        s = self.serve([rs(("reasoning", "خطة القراءة", "ENC-2"), ("text", "سأقرأ"), ("call", "call_1", "read_file", {"path": "ا.md"}),
+                           ("call", "call_2", "read_file", '{"path": "b')), rs(("text", "تم"))])
+        a, rec = self.adapter(s), Rec()
+        r = a.stream(self.req(tools=ptools.tool_defs("read")), rec, {})
+        self.assertEqual([b["type"] for b in r.blocks], ["thinking", "text", "tool_use", "tool_use"])
+        self.assertEqual([(b["id"], b["name"], b["input"]) for b in r.blocks[2:]], [("call_1", "read_file", {"path": "ا.md"}), ("call_2", "read_file", {})])
+        self.assertEqual((r.blocks[3]["input_error"], r.stop_reason), ('{"path": "b', "tool_use"))
+        self.assertIn(("delta", 2, "input_json_delta"), rec.ev)
+        blocks = [{k: v for k, v in b.items() if k != "input_error"} for b in r.blocks]
+        results = {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "نص الملف", "is_error": False},
+                                               {"type": "tool_result", "tool_use_id": "call_2", "content": "وسائط تالفة", "is_error": True}]}
+        a.stream(self.req(messages=[user("a"), {"role": "assistant", "content": blocks}, results], tools=ptools.tool_defs("read"), allow_tools=False),
+                 Rec(), {})
+        b = s.posts()[1]["body"]
+        self.assertEqual(b["tool_choice"], "none")                                      # طلب السقف الأخير: الأدوات معرَّفة وممنوعة
+        self.assertEqual([i.get("type", i.get("role")) for i in b["input"]],
+                         ["user", "reasoning", "message", "function_call", "function_call", "function_call_output", "function_call_output"])
+        self.assertEqual(b["input"][1], {"type": "reasoning", "id": "rs_0", "summary": [{"type": "summary_text", "text": "خطة القراءة"}],
+                                         "encrypted_content": "ENC-2"})                    # يعود كما وصل
+        self.assertEqual(b["input"][2], {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "سأقرأ"}]})
+        self.assertEqual(b["input"][3], {"type": "function_call", "call_id": "call_1", "name": "read_file", "arguments": '{"path": "ا.md"}'})
+        self.assertEqual(b["input"][5:], [{"type": "function_call_output", "call_id": "call_1", "output": "نص الملف"},
+                                          {"type": "function_call_output", "call_id": "call_2", "output": "[tool error] وسائط تالفة"}])
+        # ملخّص التفكير لا يُرسل نصاً في أي رسالة: مكانه عنصر reasoning وحده
+        self.assertNotIn("خطة القراءة", json.dumps([i for i in b["input"] if i.get("type") != "reasoning"], ensure_ascii=False))
+
+    def test_history_translation(self):
+        enc = {"id": "rs_9", "summary": [], "encrypted_content": "E"}
+        msgs = [{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "QUJD"}}, {"type": "text", "text": "انظر"}]},
+                {"role": "assistant", "content": [{"type": "thinking", "thinking": "من مزوّد آخر", "signature": "S"},
+                                                  {"type": "thinking", "thinking": "وسم", "source": "think_tag"},
+                                                  {"type": "text", "text": "جزء "}, {"type": "text", "text": "ثانٍ"},
+                                                  {"type": "tool_use", "id": "c1", "name": "list_dir", "input": {}}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": [{"type": "text", "text": "a.py"}]}, {"type": "text", "text": "تابع"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "قُطع"}, {"type": "thinking", "thinking": "", "item": enc}]}, user("شكراً")]
+        out = openai_responses.to_input(msgs)
+        self.assertEqual([i.get("type", i.get("role")) for i in out], ["user", "message", "function_call", "function_call_output", "user", "message", "user"])
+        self.assertEqual(out[0]["content"], [{"type": "input_image", "image_url": "data:image/png;base64,QUJD"}, {"type": "input_text", "text": "انظر"}])
+        self.assertEqual((out[1]["content"][0]["text"], out[2]["arguments"], out[3]["output"]), ("جزء ثانٍ", "{}", "a.py"))
+        self.assertNotIn("reasoning", [i.get("type") for i in out])        # تفكير مصدر آخر لا يُرسل، وعنصر تفكير بلا ما يليه يُسقط
+        kept = openai_responses.to_input([{"role": "assistant", "content": [{"type": "thinking", "thinking": "", "item": enc}, {"type": "text", "text": "رد"}]}])
+        self.assertEqual(kept[0], {"type": "reasoning", "id": "rs_9", "summary": [], "encrypted_content": "E"})
+
+    def test_reasoning_without_summary_and_separate_items(self):
+        s = self.serve([rs(("reasoning", "", "ENC-A"), ("call", "c1", "list_dir", {}), ("reasoning", "ثانٍ", "ENC-B"), ("text", "نص"))])
+        r = self.adapter(s).stream(self.req(), Rec(), {})
+        self.assertEqual([(b["type"], b.get("thinking"), (b.get("item") or {}).get("encrypted_content")) for b in r.blocks if b["type"] == "thinking"],
+                         [("thinking", "", "ENC-A"), ("thinking", "ثانٍ", "ENC-B")])
+        self.assertEqual([b["type"] for b in r.blocks], ["thinking", "tool_use", "thinking", "text"])
+
+    def test_effort_fallbacks_are_learned(self):
+        def script(q):
+            e = (q["body"].get("reasoning") or {}).get("effort")
+            if q["body"]["model"] == "plain" and e:
+                return http_err(400, "Unsupported parameter: 'reasoning.effort' is not supported with this model.")
+            return http_err(400, "Unsupported value: 'reasoning.effort' does not support 'max'") if e == "max" else rs(("text", "ok"))
+        s = self.serve(script)
+        a, notes = self.adapter(s), []
+        a.stream(self.req(effort="max"), Rec(), {}, notice=notes.append)
+        a.stream(self.req(effort="max"), Rec(), {}, notice=notes.append)
+        a.stream(self.req(effort="low"), Rec(), {}, notice=notes.append)
+        self.assertEqual([p["body"]["reasoning"]["effort"] for p in s.posts()], ["max", "high", "high", "low"])       # السقف المتعلَّم لا يرفع low
+        self.assertEqual(notes, [])
+        s.requests.clear()
+        for _ in range(2):
+            a.stream(self.req(model="plain", effort="medium"), Rec(), {}, notice=notes.append)
+        bodies = [p["body"] for p in s.posts()]
+        self.assertEqual([("reasoning" in b, "include" in b) for b in bodies], [(True, True), (False, False), (False, False)])
+        self.assertEqual(len(notes), 1)                                                # التنازل يظهر للمالك مرة
+        s = self.serve([http_err(400, "Invalid schema for function 'x'")])
+        with self.assertRaises(ProviderError):                                         # خطأ لا يخص التفكير لا يُعاد بلا تفكير
+            self.adapter(s).stream(self.req(), Rec(), {})
+        self.assertEqual(len(s.posts()), 1)
+
+    def test_stop_reasons_errors_and_redaction(self):
+        for reply, stop in ((rs(("text", "نصف"), status="incomplete", reason="max_output_tokens"), "max_tokens"),
+                            (rs(("text", "x"), status="incomplete", reason="content_filter"), "refusal"),
+                            (rs(("call", "c1", "list_dir", {})), "tool_use"), (rs(("text", "x")), "end_turn")):
+            s = self.serve([reply])
+            self.assertEqual(self.adapter(s).stream(self.req(), Rec(), {}).stop_reason, stop)
+        failed = {"sse": [{"type": "response.created", "response": {"model": "m"}},
+                          {"type": "response.failed", "response": {"status": "failed", "error": {"code": "server_error", "message": f"boom {KEY}"}}}]}
+        for resp, kind, n in ((http_err(401, f"bad key {KEY} / sk-abcdef123456"), "auth", 1), (http_err(404, "no such model"), "not_found", 1),
+                              (http_err(429, "limit", retry_after="120"), "rate_limit", 1), (http_err(500, "boom", retry_after="0"), "overloaded", 3),
+                              ({"sse": [{"type": "error", "code": "rate_limit_exceeded", "message": "slow down"}]}, "rate_limit", 1),
+                              ({"sse": [{"type": "error", "error": {"type": "invalid_request_error", "message": "bad input"}}]}, "bad_request", 1),
+                              (failed, "overloaded", 1), (rs(("text", "نصف"), done=False), "network", 1),
+                              ({"json": {"error": "no stream"}}, "bad_response", 1)):
+            with self.subTest(str(resp)[:80]):
+                s = self.serve([resp])
+                with self.assertRaises(ProviderError) as cx:
+                    self.adapter(s).stream(self.req(), Rec(), {})
+                self.assertEqual((cx.exception.kind, len(s.posts())), (kind, n))
+                self.assertNotIn(KEY, str(cx.exception))
+                self.assertNotIn("sk-abcdef", str(cx.exception))
+
+    def test_usage_survives_a_cut_and_complete_returns_text(self):
+        part = {}
+        evs = rs(("text", "نصف الرد"))["sse"]
+        mid = {"type": "response.in_progress", "response": {"model": "m", "usage": {"input_tokens": 9, "output_tokens": 2}}}
+        s = self.serve([{"sse": evs[:4] + [mid, "CUT"]}, rs(("reasoning", "ت", "E"), ("text", "الملخّص"))])
+        with self.assertRaises(ProviderError):
+            self.adapter(s).stream(self.req(), Rec(), part)
+        self.assertEqual(part, {"input_tokens": 9, "output_tokens": 2, "cache_read_input_tokens": 0})
+        self.assertEqual(self.adapter(s).complete("لخّص", "m"), "الملخّص")
+        b = s.posts()[1]["body"]
+        self.assertNotIn("instructions", b)
+        self.assertNotIn("tools", b)
+
+    def test_models_and_key_check_are_shared_with_chat_completions(self):
+        s = self.serve([rs(("text", "x"))])
+        a = self.adapter(s)
+        self.assertEqual([m["id"] for m in a.list_models()], ["m-a", "m-b"])
+        self.assertTrue(a.verify_key())
+        self.assertEqual(s.requests[0]["path"], "/v1/models")
+
+
+class ApiSelection(Base):
+    """FR-209 / AC-2.5 — حقل الحساب ‎api‎: ‏auto = Responses لإعداد OpenAI وحده، و Chat Completions لكل ما عداه كما كان."""
+    COMPAT = {"deepseek": {"reasoning_effort"}, "zai": {"thinking"}, "zai-coding": {"thinking"}, "openrouter": {"reasoning"},
+              "groq": {"reasoning_effort"}, "ollama": {"reasoning_effort"}, "custom": {"reasoning_effort"}}
+
+    def setUp(self):
+        super().setUp()
+        self.reg = Registry(self.dir)
+
+    def add(self, preset, server, **kw):
+        a = self.reg.add({"preset": preset, "base_url": server.url, "key": KEY, **kw})
+        if a["base_url"] != server.url:         # إعداد مسبق برابط ثابت: يُوجَّه إلى الخادم الوهمي في ملف الاختبار مباشرة
+            self.reg.store.update(lambda d: d["accounts"][-1].__setitem__("base_url", server.url))
+        return self.reg.get(a["ref"])
+
+    def test_openai_auto_goes_to_responses_with_tools_and_effort(self):
+        s = self.serve([rs(("text", "ok"))])
+        acc = self.add("openai", s)
+        self.assertEqual((acc.api, self.reg.view(acc)["api"], self.reg.view(acc)["api_effective"]), ("auto", "auto", "responses"))
+        ad = self.reg.adapter(acc)
+        self.assertIs(type(ad), openai_responses.OpenAIResponsesAdapter)
+        ad.stream(TurnRequest(model="m", system="s", messages=[user("hi")], tools=ptools.tool_defs("read"), effort="medium"), Rec(), {})
+        q = s.posts()[0]
+        self.assertEqual((q["path"], q["body"]["reasoning"]["effort"], len(q["body"]["tools"])), ("/v1/responses", "medium", len(ptools.tool_defs("read"))))
+        self.assertIs(type(self.reg.adapter(self.reg.get(self.reg.patch(acc.ref, {"api": "chat"})["ref"]))), openai_compat.OpenAICompatAdapter)
+
+    def test_every_other_preset_keeps_the_chat_completions_body(self):
+        req = TurnRequest(model="m", system="sys", messages=[user("hi")], tools=ptools.tool_defs("read"), effort="medium")
+        for preset, extra in self.COMPAT.items():
+            with self.subTest(preset):
+                s = self.serve([oa_text("ok")])
+                acc = self.add(preset, s)
+                self.assertEqual(self.reg.view(acc)["api_effective"], "chat")
+                ad = self.reg.adapter(acc)
+                self.assertIs(type(ad), openai_compat.OpenAICompatAdapter)
+                ad.stream(req, Rec(), {})
+                q = s.posts()[0]
+                self.assertEqual(q["path"], "/v1/chat/completions")
+                self.assertEqual(set(q["body"]), {"model", "stream", "messages", "stream_options", "tools"} | extra)
+                ref = openai_compat.OpenAICompatAdapter(acc, KEY)                      # الجسم كما يبنيه محوّل Chat Completions وحده
+                self.assertEqual(q["body"], json.loads(json.dumps(ref._payload(req, ref._effort_steps("medium")[0], True))))
+                self.assertEqual(q["body"]["messages"], [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}])
+                self.assertEqual(q["body"]["tools"][0]["function"]["name"], ptools.tool_defs("read")[0]["name"])
+
+    def test_field_validation_and_old_files(self):
+        s = self.serve([rs(("text", "ok"))])
+        acc = self.add("custom", s, api="responses")                                   # خادم متوافق يدعم Responses: باختيار المالك
+        self.assertIs(type(self.reg.adapter(acc)), openai_responses.OpenAIResponsesAdapter)
+        self.assertEqual(self.reg.patch(acc.ref, {"api": "auto"})["api_effective"], "chat")
+        for body in ({"api": "nope"}, {"api": None}, {"api": ["chat"]}):
+            with self.assertRaises(ProviderError):
+                self.reg.patch(acc.ref, body)
+        with self.assertRaises(ProviderError):
+            self.reg.add({"preset": "gemini", "key": KEY, "api": "responses"})
+        self.assertEqual(self.reg.add({"preset": "gemini", "key": KEY, "api": "auto"})["api_effective"], "")
+        self.reg.store.update(lambda d: [r.pop("api", None) for r in d["accounts"]])       # ملف كُتب قبل 003: بلا الحقل
+        self.assertEqual({a.api for a in self.reg.accounts()}, {"auto"})
+        presets = {p["id"]: p["api"] for p in self.reg.overview()["presets"]}
+        self.assertEqual((presets["openai"], presets["deepseek"], presets["ollama"]), ("responses", "chat", "chat"))
+
+
 class GeminiTest(Base):
     def adapter(self, s):
         return gemini_api.GeminiAdapter(Account("g", "gemini", "G", preset="gemini", base_url=s.url), KEY)
@@ -622,6 +832,50 @@ class ChatProviders(ChatBase):
         self.chat.registry.delete(ref)
         with self.assertRaises(am.ArchiveError):                                       # حُذف حسابها ⇒ خطأ، لا تحويل صامت
             self.chat.extract_memory(uid, source="auto")
+
+
+class ChatResponses(ChatBase):
+    """003 T6 — Responses داخل حلقة الأدوات الواحدة: التفكير المشفّر يعود في الجولة التالية وفي الدور التالي، ولا يُعرض نصاً."""
+
+    def test_tool_loop_replays_encrypted_reasoning(self):
+        s, ref = self.account([rs(("reasoning", "سأقرأ الملف أولاً", "ENC-R1"), ("call", "call_1", "read_file", {"path": "README.md"})),
+                               rs(("reasoning", "قرأته", "ENC-R2"), ("text", "انتهيت")), rs(("text", "رد ثانٍ"))], "custom", api="responses")
+        uid = self.conv()
+        j = self.turn(uid, ref, permission="read", effort="high")
+        self.assertIsNone(j.error)
+        posts = s.posts()
+        self.assertEqual([p["path"] for p in posts], ["/v1/responses", "/v1/responses"])
+        self.assertEqual((posts[0]["body"]["reasoning"]["effort"], posts[0]["body"]["store"]), ("high", False))
+        self.assertIn("أجب كمهندس معماري.", posts[0]["body"]["instructions"])
+        kinds = [i.get("type", i.get("role")) for i in posts[1]["body"]["input"]]
+        self.assertEqual(kinds[-3:], ["reasoning", "function_call", "function_call_output"])
+        self.assertEqual(posts[1]["body"]["input"][-3]["encrypted_content"], "ENC-R1")
+        a = self.rows(uid)[1]
+        self.assertEqual([b["type"] for b in a["blocks"]], ["thinking", "tool_use", "tool_result", "thinking", "text"])
+        self.assertEqual((a["text"], a["blocks"][0]["thinking"], a["blocks"][0]["item"]["encrypted_content"]), ("انتهيت", "سأقرأ الملف أولاً", "ENC-R1"))
+        m = a["meta"]
+        self.assertEqual((m["provider"], m["account"], m["usage"]["rounds"], len(m["tool_calls"]), m["status"]), ("openai", ref, 2, 1, "done"))
+        self.assertEqual((m["usage"]["input_tokens"], m["usage"]["cache_read_input_tokens"]), (120, 80))
+        types = [e["type"] for e in j.events]
+        self.assertLessEqual({"block_start", "delta", "tool_start", "tool_end", "done"}, set(types))
+        self.assertNotIn("ENC-R1", json.dumps([e for e in j.events if e["type"] != "done"], ensure_ascii=False))    # المشفّر لا يُبث
+        # الدور التالي على الحساب والموديل نفسيهما: الرد السابق يعود بجولاته وعناصر تفكيره
+        self.assertIsNone(self.turn(uid, ref, text="تابع", permission="read", effort="high").error)
+        again = s.posts()[2]["body"]["input"]
+        self.assertEqual([i["encrypted_content"] for i in again if i.get("type") == "reasoning"], ["ENC-R1", "ENC-R2"])
+        self.assertEqual(again[-1], {"role": "user", "content": [{"type": "input_text", "text": "تابع"}]})
+
+    def test_switching_the_account_back_to_chat_completions(self):
+        s, ref = self.account([rs(("reasoning", "ت", "ENC-X"), ("text", "عبر Responses")), oa_text("عبر Chat")], "custom", api="responses")
+        uid = self.conv()
+        self.assertIsNone(self.turn(uid, ref).error)
+        self.chat.registry.patch(ref, {"api": "chat"})
+        self.assertIsNone(self.turn(uid, ref, text="ثانٍ").error)
+        q = s.posts()[1]
+        self.assertEqual(q["path"], "/v1/chat/completions")
+        self.assertEqual([m["role"] for m in q["body"]["messages"]], ["system", "user", "assistant", "user"])
+        self.assertNotIn("ENC-X", json.dumps(q["body"]))                              # عنصر Responses لا يتسرب إلى واجهة أخرى
+        self.assertEqual(self.rows(uid)[-1]["text"], "عبر Chat")
 
 
 class Fallback(ChatBase):

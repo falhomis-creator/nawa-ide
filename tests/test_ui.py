@@ -206,6 +206,10 @@ class Shell(unittest.TestCase):
         src = read("providers.js")
         self.assertIn('name="think_tags"', src)
         self.assertIn("body.think_tags = f.think_tags.checked ? 'auto' : 'off'", src)
+        # 003 T6: مفتاح واجهة OpenAI (تلقائي / Chat Completions / Responses) لحسابات OpenAI المتوافقة وحدها
+        self.assertIn('<select name="api" class="field text-sm">', src)
+        self.assertIn("if (f.api) body.api = f.api.value;", src)
+        self.assertIn("p.api === 'responses' ? 'Responses' : 'Chat Completions'", src)
         self.assertIn("a.provider === 'openai'", src)
 
 
