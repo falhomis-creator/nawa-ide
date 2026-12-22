@@ -9,7 +9,9 @@ Evolve `~/claude-hub` (running on WSL2 Ubuntu, port 4321) into **Nawa IDE**: a l
 - `project_tools.py` (~930 lines): Workspace file/tool execution & permission guards.
 - `archive_module.py` (~1,610 lines) & `archive_export.py`: Claude archive SQLite DB (`data/archive.db`).
 - `bin/handoff_tool.py` (~5,750 lines): Autonomous handoff runner for external repos (e.g. sharwa-platform).
-- `static/`: `index.html`, `chat.js`, `archive.js`.
+- `providers/` (Phase 1): account registry, OpenAI-compatible & Gemini adapters, stdlib transport, router, routes.
+- `static/`: `index.html`, `chat.js`, `archive.js`, `providers.js`.
+- `specs/`: Spec-Kit specs (`specs/README.md` is the index & roadmap).
 - `data/`: Runtime state (`accounts.json`, `accounts-state.json`, `secrets.json`, `cli-rate-limit.json`, `model-checks.json`, `archive.db`, `GLOBAL_MEMORY.md`).
 - `tests/`: Comprehensive suite (`test_chat.py`, `test_archive.py`, `test_server_v3/v4*`, `test_tool_v3/v4*`, `run_tests.sh`).
 
@@ -26,3 +28,23 @@ Evolve `~/claude-hub` (running on WSL2 Ubuntu, port 4321) into **Nawa IDE**: a l
 - **Phase 2 (Unified Agent Engine):** Extract `agent/` with Ask/Plan/Agent/Debug modes, universal Tool Calling + MCP Client for all models, `@file`/`@folder`/`@git`/`@terminal`/`@archive` mentions, Checkpoints (snapshot/restore), Diff apply/review, and auto-compaction.
 - **Phase 3 (IDE Workspace Shell):** Modern Vite+React frontend integrating Monaco Editor (tabs + Diff Editor + Ctrl+K inline edit), File Tree + ripgrep search, Git panel, and real PTY terminal (`xterm.js` over WebSocket).
 - **Phase 4 (Scale & Desktop):** `tree-sitter` Repo Map, LAN/WireGuard secure remote access, and lightweight `.exe` wrapper (PyWebView or Tauri).
+
+## Spec-Kit Execution Protocol (Lite)
+All feature work is driven by a spec. Index & roadmap: `specs/README.md`.
+
+**Layout:** `specs/NNN-<slug>/` holds `spec.md` (what & why: acceptance criteria, guards `G-xx`, open decisions `OD-NNN.x`), `plan.md` (how: modules, storage, REST/SSE contract, test strategy) and `tasks.md` (numbered atomic tasks). A closed spec gets a short `SUMMARY.md`. The feature branch carries the spec's name (`NNN-<slug>`).
+
+**`tasks.md` format (must stay parseable by `bin/handoff_tool.py::tasks_progress_parse` and by Nawa's own Spec-Kit parser):**
+- Task heading: `## المهمة N — <title>` (em dash; `N` is an integer).
+- Items: `- [ ] T001 <text>` at column 0, one line each; done items become `- [x]`. Indented lines and plain bullets are notes, not items.
+- Every task states its target files, acceptance criteria and the exact offline verification command.
+
+**One task at a time:**
+1. Read the task section plus the parts of `spec.md` / `plan.md` it references. Inspect the real code before editing.
+2. Implement only that task. New logic goes into its package (`agent/`, `providers/`, ...); `chat_module.py` and `server.py` get thin adapters only.
+3. Verification gate, 100% offline: the task's targeted `unittest` suites, then the full gate `bash tests/run_tests.sh` (independent scenario chunks may run in parallel: `bash tests/run_tests.sh <scenario ...>`). No live API calls, no real shell commands in tests, never touch the live hub on port 4321.
+4. Mark the finished items `- [x]` in `tasks.md` (never mark an item whose check did not pass).
+5. One clean, logical commit per task on the feature branch (`feat(agent): ... (002 T1)`); an optional lightweight tag `NNN-t<N>` may mark the checkpoint.
+6. Report briefly in Arabic: what changed, exact test counts, commit hash, what is next. Then stop for the owner unless told to continue.
+
+**Rules of thumb:** open decisions are settled by the owner before the task that depends on them; a task that grows beyond its acceptance criteria is split, not stretched; anything deferred is written into the spec's backlog, not left in a chat message.
