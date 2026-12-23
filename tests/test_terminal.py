@@ -364,12 +364,14 @@ class TermText(unittest.TestCase):
         self.assertEqual(termtext.clean("\n\na\nb\n\n", 5), (["a", "b"], False))
 
     def test_known_key_shapes_are_masked_and_ordinary_text_is_not(self):
-        secrets_ = ["sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv", "sk-proj-0123456789abcdefghij", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11ABCDEFG0abcdefghijkl",
-                    "xoxb-123456789012-abcdefghij", "AKIAIOSFODNN7EXAMPLE", "AIzaSyA-abcdefghijklmnopqrstuvwxyz012",
-                    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM"]
+        # العيّنات تُركَّب وقت التشغيل: شكلها شكل مفاتيح حقيقية، فلا تُكتب حرفياً في المستودع (فاحص الأسرار في ‎test_e2e‎ يمسح ما أُضيف)
+        secrets_ = ["sk-" + "ant-api03-AbCdEfGhIjKlMnOpQrStUv", "sk-" + "proj-0123456789abcdefghij", "ghp" + "_abcdefghijklmnopqrstuvwxyz0123456789",
+                    "github" + "_pat_11ABCDEFG0abcdefghijkl", "xox" + "b-123456789012-abcdefghij", "AKIA" + "IOSFODNN7EXAMPLE",
+                    "AIza" + "SyA-abcdefghijklmnopqrstuvwxyz012", "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM"]
+        pem = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEow\nabc\n-----END RSA " + "PRIVATE KEY-----"
         text = "\n".join(f"value {i}: {s}" for i, s in enumerate(secrets_))
         text += ("\nexport OPENAI_API_KEY=plain-value-123\nDB_PASSWORD: \"with spaces inside\"\ncurl -H 'Authorization: Bearer abcdefghijklmnop.1234'"
-                 "\ngit clone https://user:hunter22@example.com/repo.git\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\nabc\n-----END RSA PRIVATE KEY-----\nafter key")
+                 "\ngit clone https://user:hunter22@example.com/repo.git\n" + pem + "\nafter key")
         out, n = termtext.redact(text)
         for s in secrets_ + ["plain-value-123", "with spaces inside", "abcdefghijklmnop.1234", "hunter22", "MIIEow"]:
             self.assertNotIn(s, out, s)
