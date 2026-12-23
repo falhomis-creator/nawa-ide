@@ -280,8 +280,11 @@ class Store:
             files.append({**f, "status": c["status"], **({"reason": c["reason"]} if c.get("reason") else {})})
         return {**cp, "files": files}
 
-    def diff(self, cid: str, path: Optional[str] = None) -> dict:
-        """unified diff بين محتوى النقطة (قبل الدور) والقرص الآن، لكل ملف أو لملف واحد."""
+    def diff(self, cid: str, path: Optional[str] = None, contents: bool = False) -> dict:
+        """unified diff بين محتوى النقطة (قبل الدور) والقرص الآن، لكل ملف أو لملف واحد.
+
+        contents (المواصفة 004، محرر الفروق): يضيف الطرفين نصاً ‎old‎/‎new‎ (‎None‎ = لم يكن موجوداً) للملفات النصية التي
+        لا يتجاوز طرفها ‎HTTP_MAX_BYTES‎؛ الأكبر يحمل ‎large‎ بدل النص. المحجوب والثنائي بلا محتوى كما في الفرق."""
         cp = self.load(cid)
         tools = self._tools(cp)
         entries = [f for f in cp["files"] if path in (None, "", f.get("path"))]
@@ -301,6 +304,14 @@ class Store:
                     text, item["plus"], item["minus"] = ptools.make_diff(
                         c["path"], None if old is None else old.decode("utf-8"), "" if new is None else new.decode("utf-8"))
                     item["diff"], item["truncated"] = text, len(text) > ptools.DIFF_MAX_CHARS
+            if contents and not c.get("reason") and not item["binary"]:
+                sides = (c["old"], c["new"])
+                if any(_is_binary(x) for x in sides if x is not None):
+                    item["binary"] = True
+                elif any(len(x) > HTTP_MAX_BYTES for x in sides if x is not None):
+                    item["large"] = True
+                else:
+                    item["old"], item["new"] = (None if x is None else x.decode("utf-8") for x in sides)
             files.append(item)
         return {"id": cid, "files": files}
 

@@ -664,6 +664,104 @@ class IdeEditor(unittest.TestCase):
                 self.assertNotRegex(f.read_text(encoding="utf-8", errors="replace"), r"https?://(?:cdn|unpkg|fonts\.googleapis)", f.name)
 
 
+class IdeGitTerminal(unittest.TestCase):
+    """004 المهمة 8 — عقود لوحة Git ومحرر الفروق والطرفية ولوحة التحقق."""
+
+    def test_git_panel_actions_are_owner_clicks_and_discard_asks_first(self):
+        git = web("panels/Git.tsx")
+        for group in ("'conflicted'", "'staged'", "'unstaged'", "'untracked'"):
+            self.assertIn(group, git)
+        discard = git[git.index("const discard = async"):git.index("const commit = async")]
+        self.assertLess(discard.index("await ask("), discard.index("ws.gitDiscard("))          # التأكيد قبل أي تراجع
+        self.assertIn("if (sure !== null) await act(() => ws.gitDiscard(root, [change.path], { confirm: true, untracked }), true);", discard)
+        self.assertEqual(git.count("ws.gitDiscard("), 1)
+        self.assertIn("danger: true", discard)
+        self.assertIn("disabled={busy || !text.trim() || !status.staged?.length}", git)       # لا التزام بلا رسالة أو بلا مرحلي
+        self.assertIn("if (change.locked) return toast('info', t('git.locked'));", git)       # فرق الملف المحجوب لا يُطلب
+        self.assertIn("setState({ branch:", git)
+        api = web("api/workspace.ts")
+        verbs = set(re.findall(r"'/api/workspace/git/([a-z]+)'", api))
+        self.assertEqual(verbs, {"status", "diff", "log", "stage", "unstage", "discard", "commit"})   # لا push ولا pull ولا أي فعل شبكي
+        for f in web_sources():
+            self.assertNotRegex(f.read_text(encoding="utf-8"), r"git/(push|pull|fetch|reset|rebase|checkout)", f.name)
+
+    def test_diff_editor_sources(self):
+        diff = web("editor/Diff.tsx")
+        self.assertIn("ws.gitDiff(tab.root, tab.path, !!tab.staged)", diff)
+        self.assertIn("ws.checkpointDiff(tab.checkpoint, tab.path, true)", diff)              # الطرفان نصاً من نقاط 002
+        self.assertIn("tab.staged ? ['diff.side.head', 'diff.side.index'] : ['diff.side.index', 'diff.side.worktree']", diff)
+        self.assertIn("readOnly: !sides.editable,", diff)                                     # فروق Git والنقاط للقراءة؛ التعارض وحده يُحرَّر
+        self.assertEqual(diff.count("editable: true"), 1)
+        self.assertIn("originalEditable: false", diff)
+        for note in ("'diff.binary'", "'diff.large'", "`diff.${skipped}`"):
+            self.assertIn(note, diff)
+        self.assertIn("owned.forEach((m) => m.dispose());", diff)                             # لا نماذج تتراكم بعد إغلاق الفرق
+        git = web("panels/Git.tsx")
+        self.assertIn("openDiff({ root, path: change.path, source: 'git', staged,", git)
+        self.assertIn("source: 'checkpoint', checkpoint: cp.id", git)
+        self.assertIn("contents in (\"1\", \"true\")", Path(HUB, "agent", "routes.py").read_text(encoding="utf-8"))
+
+    def test_terminal_transports_tickets_and_reconnect(self):
+        term = web("panels/Terminal.tsx")
+        connect = term[term.index("const connect = async"):term.index("const onData = ")]
+        self.assertIn("ticket = await ws.termTicket(id);", connect)                           # تذكرة جديدة لكل اتصال (مرة واحدة)
+        self.assertIn("${ticket.ws}?ticket=${encodeURIComponent(ticket.ticket)}", connect)
+        self.assertIn("ticket.stream,", connect)
+        self.assertIn("if (!ticket.transports.websocket) useSse = true;", connect)
+        self.assertIn("if (!opened) useSse = true;", connect)                                 # فشل الترقية ⇒ بديل SSE لهذا التبويب
+        self.assertEqual(connect.count("x.reset();"), 2)                                      # إعادة الاتصال تعيد الرسم من مخزن الجلسة
+        self.assertIn("sock.binaryType = 'arraybuffer';", connect)
+        self.assertIn("socket.send(encoder.encode(data));", term)                             # الإدخال ثنائي على WebSocket
+        self.assertIn("posting = posting.then(() => ws.termInput(id, data))", term)           # وعلى SSE: POST بالترتيب
+        self.assertIn("JSON.stringify({ type: 'resize', cols, rows })", term)
+        self.assertIn("new ResizeObserver(() => refit())", term)
+        self.assertIn("RETRY_MS", term)
+        self.assertEqual(term.count("ws.termClose("), 1)                                      # الإغلاق من زر المالك وحده؛ إخفاء الدرج لا يقتل الجلسة
+        close = term[term.index("const close = async"):term.index("const sendToChat")]
+        self.assertIn("ws.termClose(id)", close)
+        self.assertNotIn("localStorage", term)                                                # لا تذاكر ولا مخرج طرفية في التخزين
+        self.assertNotIn("ticket", web("app/store.ts"))
+        app = web("app/App.tsx")
+        self.assertIn("hidden={drawer !== id}", app)                                          # الدرج يبقى مركَّباً بعد فتحه
+
+    def test_send_to_chat_deposits_the_selection_and_composes_a_mention(self):
+        term = web("panels/Terminal.tsx")
+        send = term[term.index("const sendToChat = async"):term.index("if (error) return")]
+        self.assertLess(send.index("ws.termSelection(current, picked)"), send.index("window.location.assign("))
+        self.assertIn("chatLink(`@terminal:${current}${picked.trim() ? ':sel' : ''} `)", send)
+        self.assertIn("'?' + new URLSearchParams({ compose }).toString()", web("app/links.ts"))
+        self.assertNotIn("${picked}", send)                                                   # النص نفسه لا يدخل الرابط: المعرّف فقط
+        import agent.mentions as mentions
+        self.assertIsNotNone(mentions.MENTION_RE.fullmatch("@terminal:abc123:sel"))           # الصيغة التي تفهمها المحادثة
+
+    def test_verify_streams_and_stops(self):
+        verify = web("panels/Verify.tsx")
+        self.assertIn("ws.verifyStart({ root, spec, task, index, command, confirm: confirm || undefined })", verify)
+        self.assertIn("`/api/speckit/verify/${started.job}/stream`", verify)
+        self.assertIn("output: (d: { text: string }) => setOutput((o) => o + d.text),", verify)
+        self.assertIn("ws.verifyStop(job)", verify)
+        confirm = verify[verify.index("e.info.needs_confirm"):verify.index("const stop = ")]
+        self.assertLess(confirm.index("await ask("), confirm.index("return start(true);"))    # الأمر الحساس يُشغَّل بعد موافقة صريحة
+        self.assertIn("r.tasks.filter((x) => x.verify.length)", verify)                       # الأمر من tasks.md في الخادم، لا حقل حر
+        self.assertNotIn("<input", verify)
+        self.assertNotIn("<textarea", verify)
+
+    def test_panels_are_lazy_and_xterm_stays_in_its_chunk(self):
+        reg = web("app/registry.tsx")
+        for mod in ("../panels/Git", "../panels/Terminal", "../panels/Verify"):
+            self.assertIn("lazy(() => import('%s'))" % mod, reg, mod)
+        users = [f.name for f in web_sources() if "@xterm/" in f.read_text(encoding="utf-8")]
+        self.assertEqual(users, ["Terminal.tsx"])
+        term = web("panels/Terminal.tsx")
+        self.assertIn("import '@xterm/xterm/css/xterm.css';", term)
+        self.assertIn("token(`--ansi-${n}`)", term)                                           # ألوان الطرفية من رموز الهوية
+        dist = WEB / "dist" / "assets"
+        if dist.is_dir():
+            names = [p.name for p in dist.iterdir()]
+            for prefix in ("Terminal-", "Git-", "Verify-", "Tree-", "Search-"):
+                self.assertTrue([n for n in names if n.startswith(prefix) and n.endswith(".js")], prefix)
+
+
 class Syntax(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
     def test_every_static_script_parses(self):

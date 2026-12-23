@@ -1,7 +1,10 @@
 // The diff editor. A tab names where its two sides come from; `sidesOf` fetches them.
-//   conflict   — the disk copy next to the open buffer (the buffer stays editable, so a merge by hand is possible)
+//   git         — index ↔ working tree, or HEAD ↔ index for a staged change
+//   checkpoint  — the file as an agent checkpoint (spec 002) saved it ↔ the file now
+//   conflict    — the disk copy next to the open buffer (the buffer stays editable, so a merge by hand is possible)
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
+import * as ws from '../api/workspace';
 import { useT, type Key } from '../i18n';
 import { useStore, type Tab } from '../app/store';
 import { Busy, Empty, IconButton } from '../app/ui';
@@ -14,7 +17,7 @@ export interface Sides {
   labels: [Key, Key];
   editable?: boolean;
 }
-export type SidesResult = Sides | { note: Key };
+export type SidesResult = Sides | { note: Key } | { message: string };
 
 export async function sidesOf(tab: Tab): Promise<SidesResult> {
   if (tab.source === 'conflict') {
@@ -22,7 +25,18 @@ export async function sidesOf(tab: Tab): Promise<SidesResult> {
     if (!c) return { note: 'diff.same' };
     return { original: c.disk, modified: c.mine, labels: ['conflict.disk', 'conflict.mine'], editable: true };
   }
-  return { note: 'diff.same' };
+  if (tab.source === 'checkpoint' && tab.checkpoint) {
+    const file = (await ws.checkpointDiff(tab.checkpoint, tab.path, true)).files[0];
+    if (!file) return { note: 'diff.same' };
+    if (file.reason) return { message: file.reason };
+    if (file.binary) return { note: 'diff.binary' };
+    if (file.large) return { note: 'diff.large' };
+    return { original: file.old ?? '', modified: file.new ?? '', labels: ['diff.side.checkpoint', 'diff.side.now'] };
+  }
+  const d = await ws.gitDiff(tab.root, tab.path, !!tab.staged);
+  const skipped = d.old.skipped ?? d.new.skipped;
+  if (skipped) return { note: `diff.${skipped}` };
+  return { original: d.old.content, modified: d.new.content, labels: tab.staged ? ['diff.side.head', 'diff.side.index'] : ['diff.side.index', 'diff.side.worktree'] };
 }
 
 let seq = 0;
@@ -32,9 +46,9 @@ export function DiffView({ tab }: { tab: Tab }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const theme = useStore((s) => s.prefs.theme);
-  const tick = useStore((s) => (tab.source === 'git' ? s.gitTick : 0));
+  const tick = useStore((s) => (tab.source === 'conflict' ? 0 : s.gitTick)); // Git and checkpoint diffs follow the working tree
   const [inline, setInline] = useState(false);
-  const [phase, setPhase] = useState<{ kind: 'loading' | 'ready' | 'same' } | { kind: 'note'; note: Key } | { kind: 'error'; message: string }>({ kind: 'loading' });
+  const [phase, setPhase] = useState<{ kind: 'loading' | 'ready' | 'same' } | { kind: 'note'; text: string } | { kind: 'error'; message: string }>({ kind: 'loading' });
   const [labels, setLabels] = useState<[Key, Key] | null>(null);
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -45,8 +59,8 @@ export function DiffView({ tab }: { tab: Tab }) {
     void sidesOf(tab)
       .then((sides) => {
         if (!live) return;
-        if ('note' in sides) {
-          setPhase({ kind: 'note', note: sides.note });
+        if (!('original' in sides)) {
+          setPhase({ kind: 'note', text: 'note' in sides ? t(sides.note) : sides.message });
           return;
         }
         const n = ++seq;
@@ -115,7 +129,7 @@ export function DiffView({ tab }: { tab: Tab }) {
       <div className="stage">
         <div className="code-host" ref={host} style={{ visibility: shown ? 'visible' : 'hidden' }} />
         {phase.kind === 'loading' ? <Busy text={t('diff.loading')} /> : null}
-        {phase.kind === 'note' ? <Empty title={tab.title}><p>{t(phase.note)}</p></Empty> : null}
+        {phase.kind === 'note' ? <Empty title={tab.title}><p>{phase.text}</p></Empty> : null}
         {phase.kind === 'error' ? <Empty title={tab.title}><p>{phase.message}</p></Empty> : null}
       </div>
     </div>

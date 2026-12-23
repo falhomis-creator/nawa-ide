@@ -69,7 +69,7 @@ export const verifyStop = (job: string) => post<{ stopping: boolean }>(`/api/spe
 
 // ── checkpoints (spec 002) ──────────────────────────────────────────────────────────────────────────────────────────
 export interface Checkpoint { id: string; kind: string; status: string; created_at: string; label: string | null; files: number; root: string }
-export interface CheckpointFile { path: string; status: string; diff: string; plus: number; minus: number; binary: boolean; truncated: boolean; reason?: string; old?: string | null; new?: string | null }
+export interface CheckpointFile { path: string; status: string; diff: string; plus: number; minus: number; binary: boolean; truncated: boolean; reason?: string; large?: boolean; old?: string | null; new?: string | null }
 
 export const checkpoints = (root: string) => get<{ items: Checkpoint[] }>('/api/agent/checkpoints', { root, limit: 30 });
 export const checkpointDiff = (id: string, path?: string, contents = false) =>

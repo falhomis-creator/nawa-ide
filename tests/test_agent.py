@@ -812,6 +812,20 @@ class Checkpoints(Base):
             self.store.diff(cp["id"], "nope.txt")
         self.assertEqual(cx.exception.status, 404)
         self.assertEqual((self.proj / "win.txt").read_bytes(), b"one\r\nTWO\r\n")              # الفرق قراءة فقط
+        self.assertFalse([f for f in d.values() if "old" in f or "new" in f])                   # الطرفان عند الطلب فقط
+        # 004 (محرر الفروق): الطرفان نصاً عند الطلب — ‎None‎ لما لم يكن موجوداً، ولا محتوى للثنائي
+        full = {f["path"]: f for f in self.store.diff(cp["id"], contents=True)["files"]}
+        self.assertEqual((full["win.txt"]["old"], full["win.txt"]["new"]), ("one\r\ntwo\r\n", "one\r\nTWO\r\n"))
+        self.assertEqual((full["new.txt"]["old"], full["new.txt"]["new"]), (None, "جديد\n"))
+        self.assertEqual((full["gone.txt"]["old"], full["gone.txt"]["new"]), ("سيُحذف\n", None))
+        self.assertEqual((full["same.txt"]["old"], full["same.txt"]["new"], full["same.txt"]["status"]), (None, None, "unchanged"))
+        self.assertEqual(full["big.txt"]["new"].count("LINE "), 6000)                           # الطرفان كاملان حتى لو اقتُطع الفرق الموحّد
+        self.assertTrue(full["img.bin"]["binary"])
+        self.assertFalse({"old", "new"} & set(full["img.bin"]))
+        with mock.patch.object(checkpoints, "HTTP_MAX_BYTES", 10):
+            capped = self.store.diff(cp["id"], "big.txt", contents=True)["files"][0]
+        self.assertTrue(capped["large"])
+        self.assertFalse({"old", "new"} & set(capped))
 
     def test_restore_goes_back_to_before_that_turn(self):
         """OD-002.6: استرجاع نقطة قديمة يشمل ما لمسته الأدوار اللاحقة، مع إمكان اختيار ملفات."""
@@ -952,6 +966,10 @@ class ChatCheckpoints(ChatBase):
         st, d = self.http(app, "GET", f"/api/agent/checkpoints/{cid}/diff", query="path=README.md")
         self.assertEqual((st, len(d["files"])), (200, 1))
         self.assertIn("+# معدَّل", d["files"][0]["diff"])
+        self.assertNotIn("new", d["files"][0])
+        st, d = self.http(app, "GET", f"/api/agent/checkpoints/{cid}/diff", query="path=README.md&contents=1")
+        self.assertEqual((st, d["files"][0]["new"]), (200, "# معدَّل\n"))                           # 004: الطرفان لمحرر الفروق
+        self.assertIsInstance(d["files"][0]["old"], str)
         st, d = self.http(app, "POST", f"/api/agent/checkpoints/{cid}/restore", {"dry_run": True})
         self.assertEqual((st, d["restored"], d["deleted"], (self.proj / "README.md").read_text()), (200, ["README.md"], ["made.txt"], "# معدَّل\n"))
         # AC-3.7: توليد جارٍ على المجلد نفسه ⇒ 409 (والمعاينة تبقى متاحة)

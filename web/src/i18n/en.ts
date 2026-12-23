@@ -142,6 +142,11 @@ export const en: Record<Key, string> = {
   'diff.binary': 'Binary file: no text diff to show',
   'diff.encoding': 'One side is not UTF-8',
   'diff.same': 'Both sides are identical',
+  'diff.side.head': 'Last commit',
+  'diff.side.index': 'Staged',
+  'diff.side.worktree': 'Working tree',
+  'diff.side.checkpoint': 'At the checkpoint',
+  'diff.side.now': 'Now',
   'diff.inline': 'Inline or side by side',
 
   'term.new': 'New terminal',

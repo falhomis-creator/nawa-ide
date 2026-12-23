@@ -97,8 +97,8 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
         return await run(store.status, cid)
 
     @router.get("/api/agent/checkpoints/{cid}/diff")
-    async def cp_diff(cid: str, path: str = ""):
-        return await run(store.diff, cid, path or None)
+    async def cp_diff(cid: str, path: str = "", contents: str = ""):
+        return await run(store.diff, cid, path or None, contents in ("1", "true"))
 
     @router.post("/api/agent/checkpoints/{cid}/restore")
     async def cp_restore(cid: str, request: Request):

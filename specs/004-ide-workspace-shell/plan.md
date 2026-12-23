@@ -103,6 +103,17 @@ _chat_router.chat.mentions.terminals = _ws_router.workspace.terminals      # @te
 - السمة والاتجاه واللغة من `localStorage` بالمفاتيح القائمة (`nawa.theme`، `nawa.dir`) ومفتاح جديد `nawa.lang`.
 - `</>` في `static/chat.js`: يصير رابطاً إلى `/ide/` (مع الجذر الحالي)؛ يُحدَّث عقده في `test_ui.py` و `smoke.js`.
 
+**كما بُني (الجولة 2):**
+
+- الاعتماديات مثبَّتة: `react` / `react-dom` 19.3.1 · `monaco-editor` 0.52.2 · `@xterm/xterm` 6.0.0 · `@xterm/addon-fit` 0.11.0 · `vite` 7.3.1 · `typescript` 5.9.3. JSX عبر esbuild (`react-jsx`) بلا إضافة React. الخدمة الثابتة في وحدة مستقلة `workspace/webui.py`، ومساراها `/ide` و `/ide/{path}` في `routes.py`.
+- الحالة: مخزن خارجي صغير (`src/app/store.ts` مع `useSyncExternalStore`) بلا مكتبة. المناطق في `src/app/registry.tsx` كلها `lazy`: الحزمة الأولى ≈ 258 KB (82 KB مضغوطة)، Monaco ≈ 3.3 MB يُجلب عند أول تبويب، الطرفية ≈ 337 KB عند فتح الدرج. البناء كله ≈ 5.2 MB.
+- المحرر: نسخة Monaco واحدة لكل تبويبات الملفات (تبديل النموذج وحفظ حالة العرض)؛ `buffers.ts` يحمل بصمة كل ملف ويرسلها عند الحفظ؛ التعارض ⇒ نافذة «مقارنة · إعادة التحميل · الكتابة فوقه»، والمقارنة تبويب فرق يبقى فيه نصّ المالك قابلاً للتحرير.
+- محرر الفروق لثلاثة مصادر: Git (`/api/workspace/git/diff` بطرفيه)، نقاط الاسترجاع (`GET /api/agent/checkpoints/{id}/diff?contents=1` — خيار جديد يضيف الطرفين نصاً)، والتعارض.
+- الطرفية: تذكرة لكل اتصال، WebSocket أولاً، وبديل SSE + `POST` إن غاب أو فشلت الترقية؛ إعادة الاتصال تعيد الرسم من مخزن الجلسة؛ عروض الدرج تبقى مركَّبة بعد فتحها فلا يقطع إخفاؤها جلسة ولا تحققاً جارياً.
+- «أرسل إلى المحادثة»: يودع التحديد (`…/selection`) ثم يفتح `/?compose=@terminal:<id>[:sel]`؛ الواجهة القائمة تضع النص في مربع الرسالة دون إرساله (`HubChat.compose` و `NawaNav.compose`) وتنظّف العنوان.
+- لوحة التحقق: تختار المواصفة والمهمة وأمرها من `tasks.md` كما يقرؤه الخادم (لا حقل أمر حر)، وتبثّ `…/verify/start|stream|stop`.
+- التثبيت على رابط بطيء: القفل حُلّ من `registry/<name>/<version>`، والأرشيفات نُزّلت بـ `curl` قابل للاستئناف مع فحص `sha512` ثم `npm cache add` و `npm ci --offline`؛ `bin/build_ide.sh` يستعمل `npm ci --prefer-offline --ignore-scripts` مع `--dns-result-order=ipv4first`.
+
 ## 6. تصميم `Ctrl+K` (الجولة 3)
 
 - `agent/inline_edit.py`: `propose(chat, body)` ⇒ بث نص البديل: تعليمة نظام ثابتة («أعد النص البديل وحده»)، والتحديد مع سياق محدود قبله وبعده، عبر محوّل الحساب المختار بلا أدوات (المسار الذي يستعمله ملخِّص الضغط). `apply(chat, body)`: يتحقق أن بصمة الملف لم تتغير، يلتقط نقطة استرجاع عبر `checkpoints.Store`، ثم يكتب عبر `ProjectTools`.

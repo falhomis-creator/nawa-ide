@@ -141,6 +141,11 @@ export const ar = {
   'diff.binary': 'ملف ثنائي: لا فرق نصياً يُعرض',
   'diff.encoding': 'ترميز أحد الطرفين ليس UTF-8',
   'diff.same': 'لا فرق بين الطرفين',
+  'diff.side.head': 'آخر التزام',
+  'diff.side.index': 'المرحلي',
+  'diff.side.worktree': 'ملف العمل',
+  'diff.side.checkpoint': 'عند نقطة الاسترجاع',
+  'diff.side.now': 'الآن',
   'diff.inline': 'عرض مضمَّن أو جنباً إلى جنب',
 
   'term.new': 'طرفية جديدة',

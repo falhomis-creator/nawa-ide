@@ -7,11 +7,6 @@ import type { Key } from '../i18n';
 
 export interface RegionProps { root: string; active: boolean }
 
-const Placeholder = ({ title }: { title: Key }) => {
-  const t = useT();
-  return <Empty title={t(title)} />;
-};
-
 function Welcome() {
   const t = useT();
   return (
@@ -25,12 +20,12 @@ function Welcome() {
 export const SIDE: Record<PanelId, { icon: IconName; title: Key; view: ComponentType<RegionProps> }> = {
   files: { icon: 'files', title: 'panel.files', view: lazy(() => import('../panels/Tree')) },
   search: { icon: 'search', title: 'panel.search', view: lazy(() => import('../panels/Search')) },
-  git: { icon: 'git', title: 'panel.git', view: () => <Placeholder title="panel.git" /> },
+  git: { icon: 'git', title: 'panel.git', view: lazy(() => import('../panels/Git')) },
 };
 
 export const DRAWER: Record<DrawerId, { icon: IconName; title: Key; view: ComponentType<RegionProps> }> = {
-  terminal: { icon: 'terminal', title: 'drawer.terminal', view: () => <Placeholder title="drawer.terminal" /> },
-  verify: { icon: 'check', title: 'drawer.verify', view: () => <Placeholder title="drawer.verify" /> },
+  terminal: { icon: 'terminal', title: 'drawer.terminal', view: lazy(() => import('../panels/Terminal')) },
+  verify: { icon: 'check', title: 'drawer.verify', view: lazy(() => import('../panels/Verify')) },
 };
 
 const Editor = lazy(() => import('../editor/EditorArea'));

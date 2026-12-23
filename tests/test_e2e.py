@@ -352,7 +352,12 @@ class Boundaries(unittest.TestCase):
 
     def test_handoff_tool_is_untouched_by_the_spec(self):
         base = self.git("merge-base", "HEAD", "feat/nawa-phase1").strip()
-        self.assertEqual(self.git("diff", "--name-only", base, "HEAD", "--", "bin/").strip(), "")          # G-10
+        self.assertEqual(self.git("diff", "--name-only", base, "HEAD", "--", "bin/handoff_tool.py").strip(), "")     # G-10: الأداة لا تُمس
+        # 004 الجولة 2: الإضافة الوحيدة تحت ‎bin/‎ سكربت بناء الواجهة (ملف جديد؛ لا تعديل ولا حذف لشيء قائم)
+        self.assertEqual(self.git("diff", "--name-status", base, "HEAD", "--", "bin/").split(), ["A", "bin/build_ide.sh"])
+        script = Path(HUB, "bin", "build_ide.sh").read_text(encoding="utf-8")
+        self.assertNotIn("handoff", script)
+        self.assertIn('cd "$(dirname "$0")/../web"', script)                                               # يعمل داخل ‎web/‎ وحده
 
     def test_branch_adds_no_secrets_and_no_data_files(self):
         base = self.git("merge-base", "HEAD", "feat/nawa-phase1").strip()
