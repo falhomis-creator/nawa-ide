@@ -6,7 +6,8 @@ const fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const STATIC = path.join(__dirname, '..', '..', 'static');
 const read = f => fs.readFileSync(path.join(STATIC, f), 'utf8');
-const SRC = { '/archive-ui.js': 'archive.js', '/providers-ui.js': 'providers.js', '/agent-ui.js': 'agent.js', '/speckit-ui.js': 'speckit.js', '/context-ui.js': 'context.js', '/chat-ui.js': 'chat.js' };
+const SRC = { '/archive-ui.js': 'archive.js', '/providers-ui.js': 'providers.js', '/agent-ui.js': 'agent.js', '/speckit-ui.js': 'speckit.js', '/context-ui.js': 'context.js',
+  '/connectors-ui.js': 'connectors.js', '/sync-ui.js': 'sync.js', '/chat-ui.js': 'chat.js' };
 
 let html = read('index.html').replace('<script src="/vendor/tailwind.js"></script>', '');
 for (const [url, file] of Object.entries(SRC)) {
@@ -66,6 +67,15 @@ function sse(events) {
   return { ok: true, status: 200, json: async () => ({}), body: { getReader: () => ({ read: async () => (i < events.length ? { done: false, value: enc.encode('data: ' + JSON.stringify(Object.assign({ i }, events[i++])) + '\n\n') } : { done: true }) }) } };
 }
 let verifyTries = 0;
+// 003 T8…T10: خوادم MCP، الذاكرة بمصادرها، المرآة ورمز إضافة المتصفح
+const MCP = [{ id: 'fs', name: 'mcp__fs', label: 'filesystem', transport: 'stdio', command: 'npx', args: ['-y', 'server-filesystem'], env_keys: ['API_KEY'], header_keys: [],
+    enabled: true, trusted: true, always_ask: false, platform: 'wsl', source: 'manual', read_tools: [], status: { tools: 3 }, last_check: { ok: true, tools: 3, seconds: 0.2 } },
+  { id: 'gh', name: 'mcp__gh', label: 'github', transport: 'http', url: 'http://127.0.0.1:9/mcp', command: '', args: [], env_keys: [], header_keys: ['Authorization'],
+    enabled: false, trusted: false, always_ask: false, platform: 'wsl', source: 'desktop', read_tools: [], status: {}, last_check: null }];
+const MEM = { sources: [{ id: 'local', label: 'محلي', files: 1, chars: 900, inject: true, items: [{ key: 'GLOBAL_MEMORY.md', label: 'الذاكرة العامة' }] },
+  { id: 'export', label: 'تصدير Claude', files: 2, chars: 12000, inject: true, items: [{ key: '/preferences.md', label: '/preferences.md' }] },
+  { id: 'sync', label: 'إضافة المتصفح', files: 0, chars: 0, inject: true, items: [] }] };
+const SYNC = { token: { set: false, created: null }, n: 0 };
 const METER = { compacted: null };
 async function fetchMock(url, opt) {
   opt = opt || {};
@@ -105,6 +115,21 @@ async function fetchMock(url, opt) {
       ref.endsWith('.env') ? { chars: 0, error: 'ملف محجوب (أسرار/مفاتيح/نسخ قواعد): .env' } : {}));
     return json({ items, chars: 1234 * items.length, budget: 60000, dropped: 0 });
   }
+  if (p === '/api/mcp/servers' && method === 'GET') return json({ servers: MCP });
+  let mm = p.match(/^\/api\/mcp\/servers\/([^/]+)$/);
+  if (mm && method === 'PATCH') { Object.assign(MCP.find(x => x.id === mm[1]) || {}, body); return json({}); }
+  if (p === '/api/sync/memory') return json(MEM);
+  mm = p.match(/^\/api\/sync\/memory\/sources\/([^/]+)$/);
+  if (mm && method === 'PUT') { MEM.sources.find(x => x.id === mm[1]).inject = body.inject; return json({ source: mm[1], inject: body.inject }); }
+  if (p === '/api/sync/scan') return json({ code: { messages: 4, conversations_new: 1 }, imports: { files: 0 } });
+  if (p === '/api/sync/status') return json({ config: { sync_on_open: false, code_windows: false, code_dirs: [], sync_code_interval_s: 0, sync_imports_interval_s: 0 },
+    code: { conversations: 2, files: 3, roots: [{ label: 'WSL', path: '/home/u/.claude/projects', exists: true }] }, imports: { dir: '/d/imports', pending: [], imported_files: 1 },
+    endpoint: { path: '/api/sync/claude', port: 4321, token: SYNC.token } });
+  if (p === '/api/sync/token' && method === 'POST') {
+    if (body.action === 'rotate') SYNC.token = { set: true, created: '2026-12-23T10:00:00' }, SYNC.n++;
+    return json({ token: 'tok-smoke-' + SYNC.n, set: SYNC.token.set, created: SYNC.token.created });
+  }
+  if (p === '/api/sync/token' && method === 'DELETE') { SYNC.token = { set: false, created: null }; return json({ set: false, created: null }); }
   if (p === '/api/speckit/roots') return json({ roots: [{ root: '/home/u/proj', label: 'مشروع', source: 'project', exists: true, has_specs: true, handoff_running: false }] });
   if (p === '/api/speckit/specs') return json({ root: '/home/u/proj', label: 'مشروع', containers: ['specs'], handoff_running: false,
     specs: [{ id: '001-demo', title: 'تجربة', dir: 'specs/001-demo', files: { spec: true, plan: true, tasks: true }, progress: SPEC.progress, next: SPEC.next, warnings: 0 }] });
@@ -350,6 +375,41 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   const postsBefore = posts();
   type('/compact'); click($('#chSend')); await wait(150);
   check('أمر /compact يضغط ولا يرسل رسالة', posts() === postsBefore && inp.value === '' && $$('#chMsgs .cxDivider').length === 1);
+
+  // 003 T8: Connectors في «Used in this session» ونافذة الإدارة
+  check('HubConnectors و HubSync محمَّلان', !!w.HubConnectors && !!w.HubSync && typeof w.HubSync.pair === 'function');
+  check('سطر Connectors والخادم المفعّل', ($('#cnBox #cnManage') || {}).textContent === '1 فعّال من 2' && $$('#cnBox .cnLine').length === 1 && /3 tools/.test($('#cnBox .cnLine').textContent),
+    ($('#cnBox') || {}).textContent);
+  click($('#cnBox #cnManage')); await wait(100);
+  check('نافذة الخوادم: بطاقتان وأسماء المتغيرات بلا قيم', $$('#chModal .cnSrv').length === 2 && /env: API_KEY/.test($('#chModal').textContent) && /Claude Desktop/.test($('#chModal').textContent));
+  const ghOn = $('#chModal .cnSrv[data-id="gh"] .cnOn');
+  if (ghOn) { ghOn.checked = true; ghOn.dispatchEvent(new w.Event('change', { bubbles: true })); } await wait(120);
+  check('تفعيل خادم يُرسل PATCH ويحدّث السطر', (last('PATCH', /\/api\/mcp\/servers\/gh$/) || { body: {} }).body.enabled === true && $('#cnBox #cnManage').textContent === '2 فعّال من 2');
+  click($('#chModal #mClose'));
+
+  // 003 T9: الذاكرة بمصادرها وزر «مزامنة»
+  check('Memory: ثلاثة مصادر بمفاتيح حقن', $$('#syBox [data-src]').length === 3 && $$('#syBox [data-src]').every(c => c.checked) && ($('#syScan') || {}).textContent === 'مزامنة',
+    ($('#syBox') || {}).textContent);
+  const exp = $('#syBox [data-src="export"]');
+  if (exp) { exp.checked = false; exp.dispatchEvent(new w.Event('change', { bubbles: true })); } await wait(100);
+  const put = last('PUT', /\/api\/sync\/memory\/sources\/export$/);
+  check('إطفاء مصدر يُرسل PUT ويُعاد الرسم', put && put.body.inject === false && $('#syBox [data-src="export"]').checked === false);
+  click($('#syScan')); await wait(120);
+  check('«مزامنة» تمسح كل المصادر وتعرض الخلاصة', (last('POST', /\/api\/sync\/scan$/) || { body: {} }).body.what === 'all' && /Code: \+4 رسالة في 1 جلسة جديدة/.test($('#syNote').textContent),
+    ($('#syNote') || {}).textContent);
+
+  // 003 T10: إقران إضافة المتصفح — الرمز يُعرض بطلب صريح ولا يُحفظ في المتصفح
+  click($('#syMore')); await wait(100);
+  check('قسم الإقران: العنوان المحلي وزر التوليد', /http:\/\/127\.0\.0\.1:4321\/api\/sync\/claude/.test(($('#chModal #syPair') || {}).textContent || '') &&
+    ($('#chModal #syRotate') || {}).textContent === 'توليد رمز' && !$('#chModal #syReveal') && /لا رمز بعد/.test($('#chModal #syPair').textContent));
+  click($('#chModal #syRotate')); await wait(100);
+  const tokBox = $('#chModal #syToken');
+  check('توليد الرمز يعرضه مرة للنسخ', (last('POST', /\/api\/sync\/token$/) || { body: {} }).body.action === 'rotate' && tokBox && tokBox.value === 'tok-smoke-1' &&
+    !tokBox.classList.contains('hidden') && tokBox.readOnly && !!$('#chModal #syReveal') && $('#chModal #syRotate').textContent === 'تدوير الرمز');
+  check('الرمز لا يُحفظ في المتصفح', !JSON.stringify(Object.assign({}, w.localStorage)).includes('tok-smoke') && !JSON.stringify(Object.assign({}, w.sessionStorage)).includes('tok-smoke'));
+  click($('#chModal #syRevoke')); await wait(100);
+  check('إلغاء الرمز يعطّل النقطة', !!last('DELETE', /\/api\/sync\/token$/) && $('#chModal #syRotate').textContent === 'توليد رمز' && !$('#chModal #syToken').value);
+  click($('#chModal #mClose'));
 
   // النوافذ القائمة ما زالت تعمل داخل الهيكل الجديد
   click($('#chSettingsBtn')); await wait(80);

@@ -492,7 +492,8 @@ class LocalGuard:
             problem = None
             if headers.get("host", "").lower() not in self.hosts:
                 problem = "Host غير مسموح"
-            elif scope["method"] not in ("GET", "HEAD", "OPTIONS"):
+            elif scope["method"] not in ("GET", "HEAD", "OPTIONS") and scope["path"] != "/api/sync/claude":
+                # ↑ نقطة مزامنة إضافة المتصفح: لا ترسل X-Claude-Hub؛ حراستها (loopback + رمز + أصل الإضافة) في sync/endpoint.py
                 origin = headers.get("origin")
                 if origin and origin.lower() not in self.origins:
                     problem = "Origin غير مسموح"
@@ -523,7 +524,7 @@ app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=la
                                              loop_running=lambda root: bool(find_loop(Path(root))) or loop_lock_held(Path(root))))
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 app.include_router(mcp_routes.build_router(_chat_router.chat.mcp.store, _chat_router.chat.mcp.registry))
-app.include_router(sync_routes.build_router(_archive_router.archive, DATA_DIR, GLOBAL_MEMORY, poll=not os.environ.get("CLAUDE_HUB_DATA"),
+app.include_router(sync_routes.build_router(_archive_router.archive, DATA_DIR, GLOBAL_MEMORY, poll=not os.environ.get("CLAUDE_HUB_DATA"), port=PORT,
                                             own_sessions=lambda: {j.session_id for j in list(_chat_router.chat.jobs.values()) if j.session_id}))
 
 

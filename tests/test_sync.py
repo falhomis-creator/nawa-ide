@@ -4,15 +4,20 @@
 - AC-4.2: سطر تالف أو ناقص لا يوقف المسح ولا يُحسب مقروءاً.
 - AC-4.3: ZIP تصدير في ‎data/imports/‎ يُستورد مرة، يُنقل إلى ‎done/‎، وإعادة وضعه لا تكرر شيئاً؛ والذاكرة السحابية تظهر بمصدرها.
 - FR-405: الذاكرة بمصادرها ومفتاح الحقن لكل مصدر.   G-07: ملفات الجلسات لا تُكتب.
+- AC-4.4: نقطة المزامنة: بلا رمز أو برمز خاطئ ⇒ 401 · ‎Host‎ غير محلي أو أصل ويب ⇒ 403 · حمولة كبيرة ⇒ 413 · الصحيحة مرتين بلا تكرار.
+- AC-4.5: فحص ثابت للإضافة (الأذونات، المضيفان المحليان، لا ‎fetch‎ لغير العنوان المحلي).   AC-4.6: الرمز لا يخرج إلا بطلب صريح.
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_sync‎
 """
 import ast
+import asyncio
 import hashlib
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,7 +34,7 @@ for p in (HUB, HERE):
 import test_agent as ta  # noqa: E402 — مساعدات Chat (بيئتها المؤقتة تُضبط عند أول استعمال)
 import archive_module as am  # noqa: E402
 import sync  # noqa: E402
-from sync import claude_code, exports, state  # noqa: E402
+from sync import claude_code, endpoint, exports, state  # noqa: E402
 from sync import routes as sync_routes  # noqa: E402
 
 S1 = "aaaaaaaa-1111-4111-8111-000000000001"
@@ -540,6 +545,295 @@ class Routes(Base):
             self.assertEqual((st, r["code"]["busy"], "imported" in r["imports"]), (200, True, True))
         finally:
             self.mirror.code.lock.release()
+
+
+# ── الطبقة 3: نقطة المزامنة المحروسة (AC-4.4، AC-4.6) ───────────────────────────────────────────────────────
+PORT = 4399
+EXT = "chrome-extension://" + "abcdefghijklmnop" * 2
+SYNC_CONV = {"kind": "conversation", "uuid": C1, "title": "نقاش الكاش", "url": "https://claude.ai/chat/" + C1, "ignored": {"x": 1},
+             "project": {"uuid": P1, "name": "منصة شروة"},
+             "messages": [{"sender": "human", "text": "ما رأيك في Redis؟"}, {"sender": "assistant", "text": "مناسب مع TTL.\n\n```py\nttl = 60\n```"},
+                          {"sender": "user", "text": "والبديل؟"}]}
+
+
+def asgi(app, method, path, body=b"", headers=None, client="127.0.0.1", host=f"127.0.0.1:{PORT}", chunks=None):
+    """طلب ASGI واحد بتحكم كامل في العميل والترويسات (بلا مقبس). ⇒ (الحالة، ترويسات الرد، الجسم)."""
+    body = body.encode("utf-8") if isinstance(body, str) else body
+    hdrs = {"host": host, **({"content-length": str(len(body))} if chunks is None else {}), **{k.lower(): v for k, v in (headers or {}).items()}}
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
+             "query_string": b"", "root_path": "", "client": (client, 5555), "server": ("127.0.0.1", PORT),
+             "headers": [(k.encode(), v.encode()) for k, v in hdrs.items() if v is not None]}
+    parts = list(chunks) if chunks is not None else [body]
+    out = {"status": None, "headers": {}, "body": b""}
+
+    async def run():
+        async def receive():
+            if parts:
+                return {"type": "http.request", "body": parts.pop(0), "more_body": bool(parts)}
+            await asyncio.sleep(3600)
+
+        async def send(msg):
+            if msg["type"] == "http.response.start":
+                out["status"], out["headers"] = msg["status"], {k.decode().lower(): v.decode() for k, v in msg["headers"]}
+            elif msg["type"] == "http.response.body":
+                out["body"] += msg.get("body", b"")
+        await app(scope, receive, send)
+    asyncio.run(run())
+    return out["status"], out["headers"], out["body"]
+
+
+class EndpointBase(Base):
+    def setUp(self):
+        super().setUp()
+        from fastapi import FastAPI
+        self.app = FastAPI()
+        self.app.include_router(sync_routes.build_router(self.arc, self.data, self.gm, lambda: self.own, False, self.mnt, PORT))
+        self.tokens = endpoint.TokenStore(self.data)
+
+    def pair(self) -> str:
+        st, _, body = asgi(self.app, "POST", "/api/sync/token", json.dumps({"action": "rotate"}))
+        self.assertEqual(st, 200)
+        return json.loads(body)["token"]
+
+    def post(self, payload, token=None, origin=EXT, **kw):
+        headers = {**({"x-nawa-sync-token": token} if token is not None else {}), **({"origin": origin} if origin else {}), **kw.pop("headers", {})}
+        st, hdrs, body = asgi(self.app, "POST", endpoint.PATH, payload if isinstance(payload, (bytes, str)) else json.dumps(payload, ensure_ascii=False),
+                              headers, **kw)
+        return st, (json.loads(body) if body[:1] == b"{" else body), hdrs
+
+    def state_of(self):
+        return (self.q("SELECT uuid, name, origin, project_uuid FROM conversations ORDER BY uuid"),
+                self.q("SELECT id, conversation_uuid, sender, text, seq FROM messages ORDER BY conversation_uuid, seq"),
+                self.q("SELECT uuid, name, prompt_template FROM projects ORDER BY uuid"), self.q("SELECT path, content, source FROM memory_files ORDER BY path"))
+
+
+class Endpoint(EndpointBase):
+    def test_refusal_matrix_and_nothing_is_read_or_written(self):
+        self.assertEqual(self.post(SYNC_CONV, "anything-at-all-because-no-token-exists")[0], 401)       # لا رمز مولَّد بعد: النقطة مغلقة
+        token = self.pair()
+        empty = self.state_of()
+        cases = [("بلا رمز", 401, dict(token=None)), ("رمز خاطئ", 401, dict(token=token[:-2] + "zz")), ("رمز فارغ", 401, dict(token="")),
+                 ("Host غير محلي", 403, dict(token=token, host="evil.example")), ("Host بمنفذ آخر", 403, dict(token=token, host="127.0.0.1:9")),
+                 ("أصل claude.ai", 403, dict(token=token, origin="https://claude.ai")), ("أصل اللوحة نفسها", 403, dict(token=token, origin=f"http://127.0.0.1:{PORT}")),
+                 ("أصل null", 403, dict(token=token, origin="null")), ("أصل يشبه الإضافة", 403, dict(token=token, origin="chrome-extension://short")),
+                 ("عميل غير محلي", 403, dict(token=token, client="192.168.1.7")),
+                 ("حمولة كبيرة معلنة", 413, dict(token=token, headers={"content-length": str(endpoint.MAX_BODY + 1)}))]
+        for name, want, kw in cases:
+            st, body, hdrs = self.post(SYNC_CONV, **kw)
+            self.assertEqual(st, want, name)
+            self.assertNotIn("access-control-allow-origin", hdrs, name)                 # المرفوض لا يأخذ CORS
+            self.assertNotIn(token, json.dumps(body, ensure_ascii=False), name)
+        big = [b'{"kind": "conversation", "pad": "', b"x" * (endpoint.MAX_BODY // 2), b"y" * (endpoint.MAX_BODY // 2 + 10), b'"}']
+        st, _, _ = asgi(self.app, "POST", endpoint.PATH, b"", {"x-nawa-sync-token": token, "origin": EXT}, chunks=big)
+        self.assertEqual(st, 413)                                                       # بلا ‎Content-Length‎: الحد يُفرض عند القراءة
+        bad = [b"{not json", "[1]", {"kind": "exec", "cmd": "rm -rf /"}, {}, {**SYNC_CONV, "uuid": "../../etc"}, {**SYNC_CONV, "uuid": 5},
+               {**SYNC_CONV, "messages": []}, {**SYNC_CONV, "messages": "x"}, {**SYNC_CONV, "messages": [{"sender": "system", "text": "x"}]},
+               {**SYNC_CONV, "messages": [{"sender": "human", "text": ""}]}, {**SYNC_CONV, "messages": [{"sender": "human", "text": 5}]},
+               {**SYNC_CONV, "title": "ع" * 400}, {**SYNC_CONV, "project": {"uuid": "bad id!"}}, {"kind": "memory", "content": ""},
+               {"kind": "memory", "scope": "team", "content": "x"}, {"kind": "memory", "scope": "project", "content": "x"}, {"kind": "project", "uuid": P1}]
+        for payload in bad:
+            self.assertEqual(self.post(payload, token)[0], 400, str(payload)[:80])
+        self.assertEqual(self.state_of(), empty)                                        # لا شيء كُتب في كل ما سبق
+        self.assertEqual(self.q("SELECT COUNT(*) AS n FROM sync_files")[0]["n"], 0)
+
+    def test_a_valid_payload_twice_gives_the_same_result_without_duplicates(self):
+        token = self.pair()
+        st, r, hdrs = self.post(SYNC_CONV, token)
+        self.assertEqual((st, r), (200, {"ok": True, "kind": "conversation", "uuid": C1, "messages": 3, "status": "new"}))
+        self.assertEqual((hdrs["access-control-allow-origin"], hdrs["vary"]), (EXT, "Origin"))
+        first = self.state_of()
+        self.assertEqual(first[0], [{"uuid": C1, "name": "نقاش الكاش", "origin": "sync", "project_uuid": P1}])
+        self.assertEqual([(m["id"], m["sender"], m["seq"]) for m in first[1]], [(f"{C1}:0", "human", 0), (f"{C1}:1", "assistant", 1), (f"{C1}:2", "human", 2)])
+        self.assertEqual(first[2], [{"uuid": P1, "name": "منصة شروة", "prompt_template": ""}])
+        st, r, _ = self.post(SYNC_CONV, token)
+        self.assertEqual((st, r["status"], r["messages"]), (200, "unchanged", 3))
+        self.assertEqual(self.state_of(), first)
+        self.assertEqual(self.post(SYNC_CONV, token, origin=None)[1]["status"], "unchanged")       # سكربت محلي بلا ‎Origin‎ وبالرمز
+        grown = {**SYNC_CONV, "messages": SYNC_CONV["messages"] + [{"sender": "assistant", "text": "Memcached أبسط."}]}
+        st, r, _ = self.post(grown, token)
+        self.assertEqual((r["status"], r["messages"], len(self.msgs(C1)), len(self.q("SELECT 1 FROM messages_fts WHERE conversation_uuid = ?", C1))), ("updated", 4, 4, 4))
+        self.assertEqual([i["uuid"] for i in self.arc.list_conversations(q="Memcached", origin="sync")["items"]], [C1])
+        self.assertEqual(self.post({"kind": "ping"}, token)[1], {"ok": True, "kind": "ping", "app": "nawa"})
+
+    def test_preflight_answers_only_the_extension_origin(self):
+        st, hdrs, _ = asgi(self.app, "OPTIONS", endpoint.PATH, headers={"origin": EXT, "access-control-request-method": "POST",
+                                                                         "access-control-request-headers": "content-type,x-nawa-sync-token"})
+        self.assertEqual((st, hdrs["access-control-allow-origin"], hdrs["access-control-allow-methods"]), (204, EXT, "POST"))
+        self.assertIn("x-nawa-sync-token", hdrs["access-control-allow-headers"])
+        for kw in (dict(headers={"origin": "https://claude.ai"}), dict(headers={}), dict(headers={"origin": EXT}, host="evil.example"),
+                   dict(headers={"origin": EXT}, client="10.0.0.9")):
+            st, hdrs, _ = asgi(self.app, "OPTIONS", endpoint.PATH, **kw)
+            self.assertEqual(st, 403, str(kw))
+            self.assertNotIn("access-control-allow-origin", hdrs)
+
+    def test_the_official_export_corrects_the_sync_copy_and_a_shorter_page_never_replaces_it(self):
+        token = self.pair()
+        self.post(SYNC_CONV, token)
+        with self.arc.db() as con:                                                      # المالك أكمل المحادثة داخل Nawa
+            con.execute("INSERT INTO messages (id, conversation_uuid, sender, text, seq, meta_json) VALUES ('hx', ?, 'human', 'تكملة في اللوحة', 50, ?)",
+                        (C1, json.dumps({"origin": "hub"})))
+        self.drop("official.zip", export_zip([conv(C1, "نقاش الكاش (رسمي)", 5, updated="2026-11-01T10:00:00Z", project_uuid=P1)], [PROJECT]))
+        r = self.mirror.scan("imports")["imports"]["results"][0]
+        self.assertEqual((r["status"], r["conversations"]), ("imported", 1))            # وقت التصدير أقدم من وقت الإرسال، ومع ذلك يصحّح
+        c = self.q("SELECT name, origin, updated_at FROM conversations WHERE uuid = ?", C1)[0]
+        self.assertEqual(c, {"name": "نقاش الكاش (رسمي)", "origin": "export", "updated_at": "2026-11-01T10:00:00Z"})
+        ids = [m["id"] for m in self.msgs(C1)]
+        self.assertEqual(ids, [f"{C1}-m{i}" for i in range(5)] + ["hx"])                # رسائل الصفحة استُبدلت، ورسالة اللوحة باقية
+        official = self.state_of()
+        st, r, _ = self.post(SYNC_CONV, token)                                          # الصفحة (3 رسائل) أقصر من التصدير (5)
+        self.assertEqual((r["status"], r["messages"]), ("unchanged", 5))
+        self.assertIn("التصدير الرسمي", r["reason"])
+        self.assertEqual(self.state_of(), official)
+        longer = {**SYNC_CONV, "messages": [{"sender": "human" if i % 2 == 0 else "assistant", "text": f"رسالة {i}"} for i in range(7)]}
+        st, r, _ = self.post(longer, token)                                             # المحادثة استمرت في claude.ai بعد التصدير
+        self.assertEqual((r["status"], r["messages"]), ("updated", 7))
+        self.assertEqual([m["id"] for m in self.msgs(C1)], [f"{C1}:{i}" for i in range(7)] + ["hx"])
+        self.assertEqual(self.q("SELECT origin FROM conversations WHERE uuid = ?", C1)[0]["origin"], "sync")
+        self.assertEqual(self.q("SELECT COUNT(*) AS n FROM conversations")[0]["n"], 1)   # FR-408: مصدران، محادثة واحدة
+
+    def test_nawa_chats_and_code_sessions_are_never_written(self):
+        token = self.pair()
+        hub = self.hub_conversation()
+        self.session(SESSION)
+        self.mirror.scan("code")
+        code = (self.q("SELECT * FROM conversations WHERE uuid = ?", S1), self.msgs(S1))
+        for uid in (HUBC, S1):
+            st, r, _ = self.post({**SYNC_CONV, "uuid": uid}, token)
+            self.assertEqual((st, r["status"]), (200, "skipped"), uid)
+        self.assertEqual((self.q("SELECT * FROM conversations WHERE uuid = ?", HUBC), self.msgs(HUBC)), hub)
+        self.assertEqual((self.q("SELECT * FROM conversations WHERE uuid = ?", S1), self.msgs(S1)), code)
+
+    def test_memory_and_project_payloads_upsert_and_respect_local_edits(self):
+        token = self.pair()
+        mem = {"kind": "memory", "scope": "account", "content": "المالك يفضّل الإيجاز."}
+        self.assertEqual(self.post(mem, token)[1], {"ok": True, "kind": "memory", "status": "new", "scope": "account", "path": exports.ACCOUNT_MEMORY_PATH})
+        self.assertEqual(self.q("SELECT path, content, source FROM memory_files"), [{"path": exports.ACCOUNT_MEMORY_PATH, "content": "المالك يفضّل الإيجاز.", "source": "sync"}])
+        self.assertEqual(self.post(mem, token)[1]["status"], "unchanged")
+        ov = {s["id"]: s for s in state.memory_overview(self.arc, self.gm)["sources"]}
+        self.assertEqual((ov["sync"]["files"], ov["export"]["files"]), (1, 0))
+        with self.arc.db() as con:
+            con.execute("UPDATE memory_files SET content = 'نسختي', edited_at = '2026-12-02'")
+        self.post({**mem, "content": "نسخة الصفحة الأحدث."}, token)
+        self.assertEqual(self.q("SELECT content FROM memory_files")[0]["content"], "نسختي")           # المحلي يفوز
+        self.assertIn({"content": "نسخة الصفحة الأحدث."}, self.q("SELECT content FROM memory_revisions WHERE source = 'import'"))
+        pm = {"kind": "memory", "scope": "project", "project_uuid": P1, "content": "ذاكرة المشروع من الصفحة"}
+        self.assertEqual(self.post(pm, token)[1]["status"], "new")
+        self.assertEqual(self.q("SELECT content, source FROM project_memories WHERE project_uuid = ?", P1), [{"content": "ذاكرة المشروع من الصفحة", "source": "sync"}])
+        proj = {"kind": "project", "uuid": P1, "name": "منصة شروة", "description": "متجر", "instructions": "أجب كمهندس."}
+        self.assertEqual([self.post(proj, token)[1]["status"] for _ in range(2)], ["new", "unchanged"])
+        self.assertEqual(self.post({"kind": "project", "uuid": P1, "name": "منصة شروة 2"}, token)[1]["status"], "updated")
+        self.assertEqual(self.q("SELECT name, description, prompt_template, stub FROM projects WHERE uuid = ?", P1),
+                         [{"name": "منصة شروة 2", "description": "متجر", "prompt_template": "أجب كمهندس.", "stub": 0}])       # الغائب لا يمحو
+
+    def test_the_token_lives_in_secrets_and_leaves_only_on_explicit_request(self):
+        self.assertEqual(self.tokens.info(), {"set": False, "created": None})
+        st, _, body = asgi(self.app, "POST", "/api/sync/token", json.dumps({"action": "reveal"}))
+        self.assertEqual(st, 404)
+        token = self.pair()
+        self.assertGreaterEqual(len(token), 40)
+        secrets = json.loads((self.data / "secrets.json").read_text(encoding="utf-8"))
+        self.assertEqual(secrets["sync_token"]["value"], token)
+        self.assertEqual(os.stat(self.data / "secrets.json").st_mode & 0o777, 0o600)
+        st, hdrs, body = asgi(self.app, "GET", "/api/sync/status")
+        status = json.loads(body)
+        self.assertEqual((status["endpoint"]["path"], status["endpoint"]["port"], status["endpoint"]["token"]["set"]), (endpoint.PATH, PORT, True))
+        self.assertNotIn(token, body.decode("utf-8"))                                   # الحالة تقول «مولَّد» ولا تعرضه
+        self.mirror.config.save({"sync_on_open": False})
+        self.assertNotIn(token, (self.data / "sync.json").read_text(encoding="utf-8"))
+        self.post(SYNC_CONV, token)
+        dump = "\n".join(str(r) for t in ("sync_files", "import_runs", "raw_records", "conversations", "messages") for r in self.q(f"SELECT * FROM {t}"))
+        self.assertNotIn(token, dump)
+        st, hdrs, body = asgi(self.app, "POST", "/api/sync/token", json.dumps({"action": "reveal"}))
+        self.assertEqual((st, json.loads(body)["token"], hdrs["cache-control"]), (200, token, "no-store"))
+        new = self.pair()
+        self.assertNotEqual(new, token)
+        self.assertEqual((self.post(SYNC_CONV, token)[0], self.post(SYNC_CONV, new)[0]), (401, 200))       # التدوير يبطل القديم فوراً
+        self.assertEqual(asgi(self.app, "POST", "/api/sync/token", json.dumps({"action": "print"}))[0], 400)
+        self.assertEqual(asgi(self.app, "DELETE", "/api/sync/token")[0], 200)
+        self.assertEqual(self.post(SYNC_CONV, new)[0], 401)
+        self.assertNotIn("sync_token", json.loads((self.data / "secrets.json").read_text(encoding="utf-8")))
+        src = Path(HUB, "sync", "endpoint.py").read_text(encoding="utf-8")
+        self.assertIn("hmac.compare_digest", src)                                       # مقارنة بزمن ثابت
+        for f in sorted(Path(HUB, "sync").glob("*.py")):
+            self.assertNotRegex(f.read_text(encoding="utf-8"), r"\b(print|logging|logger)\b", f.name)       # لا سجل يمر به الرمز
+
+
+# ── الإضافة: فحص ثابت (AC-4.5، G-08) ────────────────────────────────────────────────────────────────────────
+class Extension(unittest.TestCase):
+    DIR = Path(HUB, "extensions", "nawa-claude-sync")
+    JS = ("background.js", "content.js", "popup.js", "options.js")
+
+    def read(self, name):
+        return (self.DIR / name).read_text(encoding="utf-8")
+
+    def test_manifest_asks_for_the_minimum(self):
+        m = json.loads(self.read("manifest.json"))
+        self.assertEqual(m["manifest_version"], 3)
+        self.assertEqual(sorted(m["permissions"]), ["activeTab", "scripting", "storage"])
+        self.assertEqual(sorted(m["host_permissions"]), ["http://127.0.0.1/*", "http://localhost/*"])
+        self.assertEqual(m["background"], {"service_worker": "background.js"})
+        self.assertEqual((m["action"]["default_popup"], m["options_ui"]["page"]), ("popup.html", "options.html"))
+        for banned in ("content_scripts", "optional_permissions", "optional_host_permissions", "externally_connectable", "web_accessible_resources",
+                       "content_security_policy", "chrome_url_overrides", "declarative_net_request"):
+            self.assertNotIn(banned, m, banned)                                         # لا حقن تلقائي في الصفحات ولا توسيع لاحق
+        raw = self.read("manifest.json")
+        for banned in ("cookies", "webRequest", "<all_urls>", "claude.ai/*", "tabs\"", "alarms", "history", "nativeMessaging", "https://"):
+            self.assertNotIn(banned, raw, banned)
+        self.assertEqual(sorted(p.name for p in self.DIR.iterdir()),
+                         ["README.md", "background.js", "content.js", "manifest.json", "options.html", "options.js", "popup.html", "popup.js"])
+
+    def test_code_talks_only_to_the_local_address_and_only_on_click(self):
+        src = {n: self.read(n) for n in self.JS}
+        self.assertEqual({n: s.count("fetch(") for n, s in src.items()}, {"background.js": 1, "content.js": 0, "popup.js": 0, "options.js": 0})
+        bg = src["background.js"]
+        self.assertIn("const LOCAL = 'http://127.0.0.1:';", bg)
+        self.assertIn("fetch(LOCAL + port + SYNC_PATH, {", bg)                           # العنوان ثابت؛ المنفذ وحده من الخيارات
+        self.assertIn("credentials: 'omit'", bg)
+        self.assertIn("sender.id !== chrome.runtime.id", bg)                            # لا صفحة ولا إضافة أخرى تطلب الإرسال
+        self.assertNotIn("onMessageExternal", bg)
+        urls = re.findall(r"https?://[^\s'\"<)]+", "\n".join(src.values()) + self.read("popup.html") + self.read("options.html"))
+        self.assertEqual(set(urls), {"http://127.0.0.1:", "http://127.0.0.1"})
+        for name, s in src.items():
+            for banned in ("cookie", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "setInterval", "chrome.alarms", "eval(", "new Function",
+                           "localStorage", "sessionStorage", "indexedDB", "importScripts", "webRequest", "webNavigation", "onUpdated", "onInstalled", "onStartup"):
+                self.assertNotIn(banned, s, f"{name}: {banned}")
+        popup = src["popup.js"]
+        self.assertEqual(popup.count("addEventListener('click'"), 2)                    # زر المزامنة ورابط الخيارات: لا شيء يعمل بلا ضغطة
+        click = popup[popup.index("$('sync').addEventListener('click'"):]
+        for needle in ("chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] })", "host !== 'claude.ai'",
+                       "chrome.runtime.sendMessage({ type: 'nawa-sync', payload })"):
+            self.assertIn(needle, click, needle)
+        self.assertNotIn("executeScript", popup[:popup.index("$('sync').addEventListener('click'")])
+        content = src["content.js"]
+        self.assertNotIn("chrome.", content)                                            # قراءة DOM فقط
+        self.assertIn("location.hostname !== 'claude.ai'", content)
+        for html in ("popup.html", "options.html"):
+            page = self.read(html)
+            self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', page), [html.replace(".html", ".js")])
+            self.assertNotRegex(page, r"<(link|img|iframe|object|embed)\b")
+            self.assertNotRegex(page, r"<script(?![^>]*src=)")                          # لا سكربت مضمَّن (CSP الافتراضي لـ MV3)
+            self.assertNotRegex(page, r"\son[a-z]+=")
+
+    def test_the_payload_shape_matches_the_endpoint_and_the_readme_is_honest(self):
+        content = self.read("content.js")
+        for field in ("kind: 'conversation'", "uuid:", "title:", "messages", "sender:", "text: t", "out.project = { uuid:", "kind: 'memory', scope: 'project', project_uuid:",
+                      "kind: 'memory', scope: 'account', content: t"):
+            self.assertIn(field, content, field)
+        self.assertEqual(endpoint.normalize({"kind": "conversation", "uuid": C1, "title": "ع", "messages": [{"sender": "human", "text": "x"}],
+                                             "project": {"uuid": P1, "name": "م"}})["project"], {"uuid": P1, "name": "م"})
+        self.assertIn("'X-Nawa-Sync-Token': cfg.token", self.read("background.js"))
+        self.assertEqual(endpoint.TOKEN_HEADER, "x-nawa-sync-token")
+        self.assertIn("SYNC_PATH = '" + endpoint.PATH + "'", self.read("background.js"))
+        readme = self.read("README.md")
+        for needle in ("Load unpacked", "chrome://extensions", "edge://extensions", "extensions/nawa-claude-sync/", "اختبار الاتصال", "لم تُختبر على claude.ai حياً",
+                       "التصدير الرسمي", "401", "403"):
+            self.assertIn(needle, readme, needle)
+
+    @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
+    def test_scripts_parse(self):
+        for name in self.JS:
+            r = subprocess.run(["node", "--check", str(self.DIR / name)], capture_output=True, timeout=60)
+            self.assertEqual(r.returncode, 0, f"{name}: {r.stderr.decode('utf-8', 'replace')[:300]}")
 
 
 class Boundaries(unittest.TestCase):

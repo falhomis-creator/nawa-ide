@@ -4,6 +4,8 @@
   ← استرجاع ← تراجع، ثم التراجع عن التعليم. ‎HANDOFF.md‎ و ‎.claude/‎ لا يتغيران.
 - ThinkInAgentTurn: فاصل ‎<think>‎ داخل دور بوضع وأدوات (الركيزة 4 مع 1 و 2).
 - Regression: بلا ‎agent_mode‎ ولا حقول 002، كل مزوّد يتصرف كما قبلها.
+- FourPillars (003 T097): الركائز الأربع للمواصفة 003 في محادثة واحدة: مزامنة من الإضافة ← ‎@archive‎ و ‎@file‎ وذاكرة بمصدرها
+  ← أداة MCP ← ضغط غير متلف وتراجع.
 - Boundaries: أحجام الملفات، اتجاه الاستيرادات، ربط الطقوم في البوابة، وخلو الفرع من الأسرار وملفات ‎data/‎.
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_e2e‎
@@ -25,7 +27,9 @@ for p in (HERE, HUB):
         sys.path.insert(0, p)
 
 import test_agent as ta  # noqa: E402
+import test_mcp as tm  # noqa: E402
 import test_speckit as ts  # noqa: E402
+import test_sync as tsy  # noqa: E402
 from agent import modes  # noqa: E402
 
 VERIFY_CMD = "python manage.py test ai_actions.tests.test_executor"       # أمر التحقق في قسم المهمة 2 من الـ fixture
@@ -183,6 +187,105 @@ class Regression(ta.ChatBase):
         self.assertEqual(acc.get("think_tags", "auto"), "auto")
 
 
+class FourPillars(tm.EngineBase):
+    """003 T097 — السياق (1) والضغط (2) و MCP (3) والمرآة (4) معاً على محادثة واحدة ومزوّد وهمي واحد."""
+    CX = "c0ffee00-aaaa-4aaa-8aaa-0000000000e2"
+    SUMMARY = "ملخّص: اتُّفق على Memcached لجلسات الدفع."
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from fastapi import FastAPI
+        from sync import routes as sync_routes
+        home = self.dir / "claude-home"
+        home.mkdir()
+        p = mock.patch.dict(os.environ, {"NAWA_CLAUDE_CODE_DIR": str(home)})           # لا يُقرأ ‎~/.claude‎ الحقيقي أبداً
+        p.start()
+        self.addCleanup(p.stop)
+        self.sync_app = FastAPI()
+        self.sync_app.include_router(sync_routes.build_router(self.arc, self.dir, self.gm, port=tsy.PORT, mnt=self.dir / "mnt"))
+
+    def push(self, token, payload):
+        st, _, body = tsy.asgi(self.sync_app, "POST", "/api/sync/claude", json.dumps(payload, ensure_ascii=False),
+                               {"x-nawa-sync-token": token, "origin": tsy.EXT})
+        self.assertEqual(st, 200, body)
+        return json.loads(body)
+
+    @staticmethod
+    def parts(body):
+        flat = lambda c: c if isinstance(c, str) else " ".join(x.get("text", "") for x in c)  # noqa: E731
+        return ("\n".join(flat(m["content"]) for m in body["messages"] if m["role"] == "system"),
+                [(m["role"], flat(m.get("content") or "")) for m in body["messages"] if m["role"] != "system"])
+
+    def test_sync_context_mcp_and_compaction_in_one_conversation(self):
+        from sync import state
+        fp = self.fp
+        # الركيزة 4: الإضافة ترسل محادثة وذاكرة من claude.ai إلى الأرشيف نفسه
+        st, _, body = tsy.asgi(self.sync_app, "POST", "/api/sync/token", json.dumps({"action": "rotate"}))
+        token = json.loads(body)["token"]
+        r = self.push(token, {"kind": "conversation", "uuid": self.CX, "title": "قرار الكاش في claude.ai",
+                              "messages": [{"sender": "human", "text": "ماذا نستعمل لجلسات الدفع؟"}, {"sender": "assistant", "text": "Memcached لجلسات الدفع."}]})
+        self.assertEqual((r["status"], r["messages"]), ("new", 2))
+        self.assertEqual(self.push(token, {"kind": "memory", "scope": "account", "content": "المالك يريد الأجوبة في نقاط قصيرة."})["status"], "new")
+        (self.proj / "notes.txt").write_text("سطر المشروع الفريد 7391\n", encoding="utf-8")
+        # الركيزة 3: خادم MCP وهمي مفعَّل وموثوق
+        self.server()
+        src, ref = self.openai(self.call("mcp__fake__echo", {"text": "صدى من MCP"}), fp.oa_text("الخلاصة"), fp.oa_text("رد 2"), fp.oa_text("رد 3"),
+                               fp.oa_text("رد 4"), fp.oa_text(self.SUMMARY), fp.oa_text("رد بعد الضغط"), fp.oa_text("رد بعد التراجع"))
+        self.chat.save_settings({"compact_keep_turns": 2})
+        uid = self.conv()
+        # الركيزة 1: إشارتان (محادثة المرآة وملف من المشروع) في دور واحد، مع ذاكرة المصدر ‎sync‎
+        j = self.send(uid, text=f"لخّص @archive:{self.CX} و @file:notes.txt", account=ref, model="m-a", agent_mode="agent", permission="auto")
+        self.assertIsNone(j.error)
+        first, second = [q["body"] for q in src.posts()[:2]]
+        system, _ = self.parts(first)
+        for needle in (f'<mention ref="@archive:{self.CX}" kind="archive" conversation="{self.CX}" title="قرار الكاش في claude.ai">', "Memcached لجلسات الدفع.",
+                       '<mention ref="@file:notes.txt" kind="file" path="notes.txt"', "سطر المشروع الفريد 7391", "المالك يريد الأجوبة في نقاط قصيرة."):
+            self.assertIn(needle, system, needle)
+        self.assertIn("mcp__fake__echo", [t["function"]["name"] for t in first["tools"]])
+        self.assertIn("صدى من MCP", json.dumps(second["messages"], ensure_ascii=False))          # نتيجة الأداة عادت للموديل
+        self.assertEqual([b["content"] for b in self.results(uid)], ["صدى من MCP"])
+        self.assertEqual([m["ref"] for m in j.events[0]["mentions"]], [f"@archive:{self.CX}", "@file:notes.txt"])
+        self.assertNotIn(token, json.dumps([first, second, j.events, [r["meta"] for r in self.rows(uid)]], ensure_ascii=False))
+        # مفتاح المصدر: لقطة سياق المحادثة ثابتة حتى «تحديث السياق»، وبعده تخرج ذاكرة ‎sync‎ المطفأة؛ والإشارات لدور واحد
+        state.set_memory_inject(self.arc, "sync", False)
+        self.assertIsNone(self.send(uid, account=ref, model="m-a").error)
+        self.assertIn("المالك يريد الأجوبة في نقاط قصيرة.", self.parts(src.posts()[-1]["body"])[0])
+        self.chat.get_context(uid, refresh=True)
+        for _ in range(2):
+            self.assertIsNone(self.send(uid, account=ref, model="m-a").error)
+        system, msgs = self.parts(src.posts()[-1]["body"])
+        self.assertNotIn("المالك يريد الأجوبة في نقاط قصيرة.", system)
+        self.assertNotIn("سطر المشروع الفريد 7391", system)
+        self.assertIn("أفضّل الإجابات بالعربية", system)                                     # الذاكرة المحلية باقية
+        # الركيزة 2: العدّاد، ثم ضغط غير متلف، ثم تراجع
+        cp = self.chat.compactor
+        meter = cp.meter(uid)
+        self.assertEqual((meter["turns"], meter["can_compact"], meter["compaction"]), (4, True, None))
+        self.assertGreater(meter["used"], 0)
+        before = [(r["id"], r["seq"], r["text"], r["content_json"], r["meta_json"]) for r in self.rows(uid)]
+        m = cp.compact(uid)
+        self.assertEqual((m["compaction"]["summary"], m["compaction"]["turns"], m["compaction"]["auto"]), (self.SUMMARY, 2, False))
+        self.assertEqual([(r["id"], r["seq"], r["text"], r["content_json"], r["meta_json"]) for r in self.rows(uid)], before)
+        self.assertNotIn("tools", src.posts()[-1]["body"])                                  # الملخِّص بلا أدوات
+        self.assertIsNone(self.send(uid, account=ref, model="m-a").error)
+        system, msgs = self.parts(src.posts()[-1]["body"])
+        self.assertIn("<conversation_summary>\n" + self.SUMMARY + "\n</conversation_summary>", system)
+        self.assertFalse(any("صدى من MCP" in t or "لخّص @archive" in t for _, t in msgs))     # الأدوار المضغوطة خرجت من الطلب
+        self.assertIn("mcp__fake__echo", [t["function"]["name"] for t in src.posts()[-1]["body"]["tools"]])       # والأدوات باقية بعد الضغط
+        self.assertEqual(cp.undo(uid)["compaction"], None)
+        self.assertIsNone(self.send(uid, account=ref, model="m-a").error)
+        system, msgs = self.parts(src.posts()[-1]["body"])
+        self.assertNotIn("conversation_summary", system)
+        self.assertTrue(msgs[0][1].startswith("لخّص @archive"))
+        # المحادثتان في أرشيف واحد بمصدرين ظاهرين، ومحادثة اللوحة لم تمسّها المزامنة
+        self.assertEqual(self.push(token, {"kind": "conversation", "uuid": uid, "title": "x", "messages": [{"sender": "human", "text": "x"}]})["status"], "skipped")
+        with self.arc.db() as con:
+            origins = dict(con.execute("SELECT uuid, origin FROM conversations WHERE uuid IN (?, ?)", (uid, self.CX)).fetchall())
+        self.assertEqual(origins, {uid: "hub", self.CX: "sync"})
+        self.assertEqual(len(self.rows(uid)), 12)
+
+
 class Boundaries(unittest.TestCase):
     """T072 / T073 — حراس المواصفة G-02 و G-03 و G-10 والأسرار، آلياً."""
 
@@ -208,12 +311,24 @@ class Boundaries(unittest.TestCase):
             for banned in ("agent", "chat_module", "server"):
                 self.assertEqual(ta.imported_names(f, banned), set(), (f.name, banned))
         self.assertEqual(ta.imported_names(Path(HUB, "project_tools.py"), "agent") | ta.imported_names(Path(HUB, "project_tools.py"), "chat_module"), set())
+        # المواصفة 003: ‎agent → mcp_client → providers/store‎ و ‎server → sync → archive_module‎ فقط
+        for f in sorted(Path(HUB, "mcp_client").glob("*.py")):
+            for banned in ("agent", "chat_module", "server", "archive_module", "sync", "project_tools"):
+                self.assertEqual(ta.imported_names(f, banned), set(), (f.name, banned))
+        for f in sorted(Path(HUB, "sync").glob("*.py")):
+            for banned in ("agent", "chat_module", "server", "mcp_client", "project_tools"):
+                self.assertEqual(ta.imported_names(f, banned), set(), (f.name, banned))
+            # ملفات JSON بقفل واحد: ‎sync/‎ يأخذ ‎JsonStore‎ من ‎providers/store‎ (للإعدادات وللرمز في ملف الأسرار) ولا شيء غيره من ‎providers/‎
+            self.assertEqual(ta.imported_names(f, "providers"), {"JsonStore"} if f.name in ("endpoint.py", "state.py") else set(), f.name)
+        for name in ("chat_module.py", "archive_module.py", "project_tools.py"):
+            self.assertEqual(ta.imported_names(Path(HUB, name), "sync") | ta.imported_names(Path(HUB, name), "server"), set(), name)
 
     def test_new_suites_are_wired_into_the_gate(self):
         sh = Path(HERE, "run_tests.sh").read_text(encoding="utf-8")
         body = sh[sh.index("s_nawa_python() {"):]
         body = body[:body.index("\n}")]
-        for suite in ("test_providers", "test_chat", "test_agent", "test_think_split", "test_speckit", "test_ui", "test_e2e"):
+        for suite in ("test_providers", "test_chat", "test_agent", "test_think_split", "test_speckit", "test_ui", "test_e2e",
+                      "test_context", "test_loop", "test_compaction", "test_mcp", "test_sync"):
             self.assertRegex(body, rf"\b{suite}\b", suite)
 
     def test_handoff_tool_is_untouched_by_the_spec(self):
@@ -227,6 +342,10 @@ class Boundaries(unittest.TestCase):
         for n in names:
             self.assertFalse(re.match(r"(data|backups|imports)/|\.env", n), n)
             self.assertFalse(re.search(r"secrets\.json|accounts\.json$|\.pem$|\.key$", n), n)
+        tracked = self.git("ls-files").split()
+        self.assertFalse([n for n in tracked if re.match(r"data/", n) or re.search(r"(^|/)(secrets|accounts|sync|mcp-servers)\.json$", n)])
+        self.assertEqual(self.git("check-ignore", "data/secrets.json", "data/sync.json", "data/imports/x.zip").split(),
+                         ["data/secrets.json", "data/sync.json", "data/imports/x.zip"])
         added = "\n".join(ln[1:] for ln in self.git("diff", base, "HEAD").splitlines() if ln.startswith("+") and not ln.startswith("+++"))
         for pat in (r"sk-ant-(?!api03-TESTONLY)[A-Za-z0-9_-]{24,}", r"sk-or-v1-[A-Za-z0-9]{24,}", r"AIza[0-9A-Za-z_-]{30,}", r"gh[pousr]_[A-Za-z0-9]{30,}",
                     r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"xox[baprs]-[A-Za-z0-9-]{20,}"):

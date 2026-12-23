@@ -257,6 +257,32 @@ class Served(ta.ChatBase):
         self.assertEqual((st, json.loads(body)["enabled"]), (200, False))
         self.assertEqual(call(app, "DELETE", "/api/mcp/servers/ui-guard-probe", headers=[("x-claude-hub", "1")])[0], 200)
 
+    def test_sync_endpoint_is_the_only_guard_exception_and_keeps_its_own_guard(self):
+        """003 T10 — ‎POST /api/sync/claude‎ يمر من LocalGuard بلا ‎X-Claude-Hub‎ ليصل حارسه هو؛ وكل ما عداه كما كان."""
+        import json
+        app, call = self.app(), self.e.tc.call
+        ext = "chrome-extension://" + "abcdefghijklmnop" * 2
+        ping = json.dumps({"kind": "ping"})
+        for path in ("/api/sync/scan", "/api/sync/token", "/api/sync/imports/upload"):
+            self.assertEqual(call(app, "POST", path, "{}")[0], 403, path)                # بلا الترويسة الخاصة
+        self.assertEqual(call(app, "DELETE", "/api/sync/token")[0], 403)
+        self.assertEqual(call(app, "POST", "/api/sync/token", '{"action": "rotate"}', headers=[("x-claude-hub", "1"), ("origin", ext)])[0], 403)
+        st, body = call(app, "POST", "/api/sync/claude", ping, headers=[("origin", ext)])
+        self.assertEqual((st, b"X-Claude-Hub" in body), (401, False))                    # وصل حارس النقطة: لا رمز بعد
+        self.assertEqual(call(app, "POST", "/api/sync/claude", ping, headers=[("host", "evil.example"), ("origin", ext)])[0], 403)
+        st, body = call(app, "POST", "/api/sync/token", '{"action": "rotate"}', headers=[("x-claude-hub", "1")])
+        token = json.loads(body)["token"]
+        try:
+            self.assertEqual(call(app, "POST", "/api/sync/claude", ping, headers=[("origin", "https://claude.ai"), ("x-nawa-sync-token", token)])[0], 403)
+            self.assertEqual(call(app, "POST", "/api/sync/claude", ping, headers=[("x-claude-hub", "1"), ("origin", ext)])[0], 401)       # الترويسة ليست رمزاً
+            st, body = call(app, "POST", "/api/sync/claude", ping, headers=[("origin", ext), ("x-nawa-sync-token", token)])
+            self.assertEqual((st, json.loads(body)), (200, {"ok": True, "kind": "ping", "app": "nawa"}))
+            self.assertEqual(call(app, "POST", "/api/sync/claude/", ping, headers=[("origin", ext), ("x-nawa-sync-token", token)])[0], 403)     # المسار بحرفه
+            self.assertEqual(call(app, "PUT", "/api/sync/claude", ping, headers=[("origin", ext), ("x-nawa-sync-token", token)])[0], 405)
+            self.assertNotIn(token.encode(), self.get("/api/sync/status")[1])
+        finally:
+            self.assertEqual(call(app, "DELETE", "/api/sync/token", headers=[("x-claude-hub", "1")])[0], 200)
+
     def test_config_feeds_the_mode_picker(self):
         import json
         st, body = self.get("/api/agent/config")
@@ -289,7 +315,7 @@ class Served(ta.ChatBase):
     def test_sync_and_memory_sources_contract(self):
         """003 T9 — «مزامنة» والسحب والإفلات وقسم Memory بمصادره ومفاتيح حقنه."""
         sy, chat, html = read("sync.js"), read("chat.js"), read("index.html")
-        self.assertIn("window.HubSync = { init, conversation, scan, upload, refresh: loadMemory }", sy)
+        self.assertIn("window.HubSync = { init, conversation, scan, upload, pair, refresh: loadMemory }", sy)
         for needle in ("'/api/sync/memory'", "'/api/sync/memory/sources/' + encodeURIComponent(c.dataset.src), { inject: c.checked }",
                        "'/api/sync/scan', { what }", "'/api/sync/imports/upload?filename=' + encodeURIComponent(f.name)", "'X-Claude-Hub': '1'",
                        "'/api/sync/status'", "'/api/sync/config'", "if (st.config.sync_on_open) scan('all', true)", "addEventListener('drop'",
@@ -303,6 +329,20 @@ class Served(ta.ChatBase):
         self.assertLess(session.index('<div id="syBox"></div>'), session.index(">Checkpoints<"))
         self.assertLess(html.index('src="/sync-ui.js"'), html.index('src="/chat-ui.js"'))
         self.assertIn("{ code: 'Code', sync: 'Sync' }[c.origin] || 'أرشيف'", chat)             # FR-408: المصدر ظاهر في القائمة
+
+    def test_extension_pairing_contract(self):
+        """003 T10 — قسم «إضافة المتصفح»: العنوان المحلي والمنفذ، وتوليد الرمز وعرضه بطلب صريح، دون حفظه في المتصفح."""
+        sy = read("sync.js")
+        pair = sy[sy.index("function pair(host, st) {"):sy.index("// ── الجسر")]
+        for needle in ("'http://127.0.0.1:' + (ep.port || location.port || 4321) + (ep.path || '/api/sync/claude')", "api('POST', '/api/sync/token', { action })",
+                       "api('DELETE', '/api/sync/token')", "show('rotate')", "show('reveal')", "extensions/nawa-claude-sync/", "Load unpacked",
+                       'id="syToken"', "readonly", "confirm("):
+            self.assertIn(needle, pair, needle)
+        self.assertIn("if (window.HubSync.pair) window.HubSync.pair(q('syPair'), st);", sy)
+        self.assertIn('<section id="syPair"></section>', sy)
+        for banned in ("localStorage", "sessionStorage", "document.cookie", "console.", "clipboard"):
+            self.assertNotIn(banned, sy, banned)                                         # الرمز يُعرض فقط: لا يُحفظ ولا يُسجَّل
+        self.assertEqual(sy.count("r.token"), 1)
 
 
 class Syntax(unittest.TestCase):

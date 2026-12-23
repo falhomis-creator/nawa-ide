@@ -1002,9 +1002,10 @@ class Archive:
                              (uid,)).fetchone()
         if mapped is not None:                     # ملف الربط هو المرجع: يتقدّم على حقل المشروع في التصدير
             puid, pname = mapped["project_uuid"], mapped["project_name"]
-        old = con.execute("SELECT updated_at, project_uuid FROM conversations WHERE uuid = ?", (uid,)).fetchone()
+        old = con.execute("SELECT updated_at, project_uuid, origin FROM conversations WHERE uuid = ?", (uid,)).fetchone()
         updated = c.get("updated_at") or c.get("created_at")
-        if old is not None and old["updated_at"] and updated and str(updated) < str(old["updated_at"]):
+        # نسخة أرسلتها إضافة المتصفح (origin = sync) مختومة بوقت الإرسال لا بوقت المحادثة: التصدير الرسمي يصحّحها دائماً
+        if old is not None and old["origin"] != "sync" and old["updated_at"] and updated and str(updated) < str(old["updated_at"]):
             return "older"
         if puid:   # مشروع لم يرد في projects.json: سطر بديل لا يمحو بيانات حقيقية لاحقة
             con.execute("INSERT OR IGNORE INTO projects (uuid, name, stub) VALUES (?, ?, 1)",
@@ -1018,7 +1019,8 @@ class Archive:
                ON CONFLICT (uuid) DO UPDATE SET name = excluded.name, project_uuid = excluded.project_uuid,
                    created_at = excluded.created_at, updated_at = excluded.updated_at,
                    starred = MAX(conversations.starred, excluded.starred), summary = excluded.summary,
-                   account_uuid = COALESCE(excluded.account_uuid, conversations.account_uuid)""",
+                   account_uuid = COALESCE(excluded.account_uuid, conversations.account_uuid),
+                   origin = CASE WHEN conversations.origin = 'sync' THEN 'export' ELSE conversations.origin END""",
             (uid, str(c.get("name") or ""), puid, c.get("created_at"), updated, 1 if c.get("is_starred") or c.get("starred") else 0,
              str(c.get("summary") or ""), acct.get("uuid") or c.get("account_uuid")))
         # رسائل أُضيفت في اللوحة (meta_json) تبقى: يُعاد بناء رسائل التصدير وحدها، وتُرقَّم رسائل اللوحة بعدها

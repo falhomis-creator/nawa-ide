@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Nawa Claude Sync — الخيارات</title>
+<style>
+  :root { color-scheme: light dark; --bg: Canvas; --text: CanvasText; --dim: GrayText; --line: ButtonBorder; }
+  body { margin: 0 auto; padding: 24px; max-inline-size: 520px; font: 14px/1.7 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p, li { color: var(--dim); }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  input { inline-size: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: 13px ui-monospace, monospace; direction: ltr; }
+  .row { display: flex; gap: 8px; margin-top: 16px; }
+  button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  #status { margin-top: 12px; min-block-size: 22px; color: var(--text); }
+</style>
+</head>
+<body>
+  <h1>Nawa Claude Sync</h1>
+  <p>الإضافة لا تتصل إلا بلوحة Nawa على <span dir="ltr">http://127.0.0.1</span> بالمنفذ الذي تحدده هنا، وبرمز المزامنة الذي تولّده اللوحة.</p>
+  <label for="port">منفذ Nawa</label>
+  <input id="port" type="number" min="1" max="65535" inputmode="numeric" placeholder="4321">
+  <label for="token">رمز المزامنة</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="من Nawa: Mirror ← ⋯ ← إضافة المتصفح ← توليد رمز">
+  <div class="row"><button id="save" type="button">حفظ</button><button id="test" type="button">اختبار الاتصال</button></div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <script src="options.js"></script>
+</body>
+</html>

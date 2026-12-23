@@ -4,6 +4,7 @@
 //   (1) Memory بمصادره (محلي · تصدير Claude · إضافة المتصفح): حجم كل مصدر ومفتاح «يُحقن في بداية المحادثات؟»،
 //   (2) زر «مزامنة»: يمسح جلسات Claude Code المحلية ومجلد التصدير ‎data/imports/‎ (‎POST /api/sync/scan‎)، ويعمل مرة عند فتح اللوحة،
 //   (3) سحب وإفلات ZIP التصدير الرسمي على القسم (‎POST /api/sync/imports/upload‎)، ونافذة الإعداد والحالة.
+//   ومعها (T10) إقران إضافة المتصفح: توليد رمز المزامنة وعرضه بطلب صريح (‎POST /api/sync/token‎).
 // لا شيء هنا يتصل بغير اللوحة المحلية. الألوان كلها من متغيرات السمة في index.html.
 (function () {
   'use strict';
@@ -122,6 +123,42 @@
       }, true);
   }
 
+  // ── إقران إضافة المتصفح (الطبقة 3): الرمز يُعرض هنا فقط، بطلب صريح، ولا يُحفظ في المتصفح ─────────────────────────
+  function pair(host, st) {
+    const ep = st.endpoint || {}, tok = ep.token || {};
+    const url = 'http://127.0.0.1:' + (ep.port || location.port || 4321) + (ep.path || '/api/sync/claude');
+    host.innerHTML = '<div class="nwH">إضافة المتصفح (Sync to Nawa)</div>' +
+      '<div class="syDim">ثبّت الإضافة من المجلد ‎extensions/nawa-claude-sync/‎ (Chrome أو Edge ← Extensions ← Developer mode ← Load unpacked)، ثم ضع في خياراتها المنفذ والرمز. ' +
+        'ترسل الصفحة المفتوحة في claude.ai بضغطة منك فقط؛ بلا كوكيز وبلا عمل في الخلفية.</div>' +
+      '<div class="syLine"><span class="syK">العنوان</span><span class="mono syDim" dir="ltr">' + e(url) + '</span></div>' +
+      '<div class="syLine"><span class="syK">المنفذ</span><span class="mono syDim" dir="ltr">' + e(ep.port || '') + '</span></div>' +
+      '<div class="syLine"><span class="chDotS' + (tok.set ? ' ok' : '') + '"></span><span>' + (tok.set ? 'رمز المزامنة مولَّد' + (tok.created ? ' · ' + e(tok.created) : '') : 'لا رمز بعد: النقطة ترفض كل طلب') + '</span></div>' +
+      '<div class="flex gap-2 flex-wrap">' +
+        (tok.set ? '<button id="syReveal" class="btn bg-slate-800 hover:bg-slate-700 text-xs">عرض الرمز</button>' : '') +
+        '<button id="syRotate" class="btn bg-slate-800 hover:bg-slate-700 text-xs">' + (tok.set ? 'تدوير الرمز' : 'توليد رمز') + '</button>' +
+        (tok.set ? '<button id="syRevoke" class="btn bg-slate-800 hover:bg-slate-700 text-xs">إلغاء الرمز</button>' : '') + '</div>' +
+      '<input id="syToken" class="field mono hidden" dir="ltr" readonly aria-label="رمز المزامنة" autocomplete="off">';
+    const q = id => host.querySelector('#' + id);
+    const show = async action => {
+      if (action === 'rotate' && tok.set && !confirm('تدوير الرمز يقطع الإضافة حتى تضع الرمز الجديد في خياراتها. متابعة؟')) return;
+      try {
+        const r = await api('POST', '/api/sync/token', { action });
+        st.endpoint = Object.assign({}, ep, { token: { set: r.set, created: r.created } });
+        pair(host, st);
+        const box = host.querySelector('#syToken');
+        box.value = r.token; box.classList.remove('hidden'); box.focus(); box.select();
+        B.toast(action === 'rotate' ? 'وُلّد رمز جديد: انسخه إلى خيارات الإضافة' : 'انسخ الرمز إلى خيارات الإضافة', 'ok');
+      } catch (err) { B.toast(err.message, 'err'); }
+    };
+    q('syRotate').onclick = () => show('rotate');
+    if (q('syReveal')) q('syReveal').onclick = () => show('reveal');
+    if (q('syRevoke')) q('syRevoke').onclick = async () => {
+      if (!confirm('إلغاء الرمز يعطّل نقطة المزامنة حتى تولّد رمزاً جديداً. متابعة؟')) return;
+      try { await api('DELETE', '/api/sync/token'); st.endpoint = Object.assign({}, ep, { token: { set: false } }); pair(host, st); B.toast('أُلغي الرمز', 'ok'); }
+      catch (err) { B.toast(err.message, 'err'); }
+    };
+  }
+
   // ── الجسر ─────────────────────────────────────────────────────────────────────────────────────────
   function conversation() {
     loadMemory();
@@ -141,6 +178,7 @@
       '#chatView #syBox.syDrop{outline:1px dashed var(--accent);outline-offset:4px;border-radius:8px}',
       '#chatView .syGrid{display:flex;flex-direction:column;gap:16px;font-size:13px}',
       '#chatView .syGrid section{display:flex;flex-direction:column;gap:6px}',
+      '#chatView .syK{color:var(--text-2);flex:none}',
       '#chatView .syOpt{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);cursor:pointer}',
       '#chatView .syField{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-2)}',
     ].join('\n');
@@ -154,5 +192,5 @@
     paint();
   }
 
-  window.HubSync = { init, conversation, scan, upload, refresh: loadMemory };
+  window.HubSync = { init, conversation, scan, upload, pair, refresh: loadMemory };
 })();

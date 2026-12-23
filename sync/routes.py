@@ -8,21 +8,23 @@ from typing import Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from archive_module import ArchiveError
 
-from . import Mirror, state
+from . import Mirror, endpoint, state
 from .exports import MAX_UPLOAD_BYTES
 
 UI_FILE = Path(__file__).resolve().parent.parent / "static" / "sync.js"
 
 
 def build_router(archive, data_dir: Path, global_memory: Optional[Path] = None, own_sessions: Optional[Callable[[], set]] = None,
-                 poll: bool = False, mnt: Optional[Path] = None) -> APIRouter:
-    """own_sessions(): معرّفات جلسات CLI لأدوار اللوحة الجارية (لا تُكرَّر مرآةً) · poll: يشغّل خيط الاستطلاع الدوري (الخادم الحقيقي وحده)."""
+                 poll: bool = False, mnt: Optional[Path] = None, port: int = 4321) -> APIRouter:
+    """own_sessions(): معرّفات جلسات CLI لأدوار اللوحة الجارية (لا تُكرَّر مرآةً) · poll: يشغّل خيط الاستطلاع الدوري (الخادم الحقيقي وحده)
+    · port: منفذ اللوحة (فحص ‎Host‎ في نقطة المزامنة)."""
     router = APIRouter()
     mirror = Mirror(archive, Path(data_dir), global_memory, own_sessions, mnt)
+    tokens = endpoint.TokenStore(Path(data_dir))
     if poll:
         mirror.poller.start()
 
@@ -47,7 +49,52 @@ def build_router(archive, data_dir: Path, global_memory: Optional[Path] = None, 
 
     @router.get("/api/sync/status")
     async def status():
-        return await run(mirror.status)
+        return await run(lambda: {**mirror.status(), "endpoint": {"path": endpoint.PATH, "port": port, "token": tokens.info()}})
+
+    # ── رمز المزامنة: من صفحة اللوحة وحدها (LocalGuard). القيمة لا تخرج إلا هنا، بطلب صريح (AC-4.6) ─────────────────
+    @router.post("/api/sync/token")
+    async def token(request: Request):
+        action = (await body_of(request)).get("action")
+        if action not in ("rotate", "reveal"):
+            raise HTTPException(400, "action: rotate أو reveal")
+        value = await run(tokens.rotate if action == "rotate" else tokens.reveal)
+        return JSONResponse({"token": value, **tokens.info()}, headers={"Cache-Control": "no-store"})
+
+    @router.delete("/api/sync/token")
+    async def token_delete():
+        return await run(tokens.clear)
+
+    # ── نقطة المزامنة: حراستها في ‎sync/endpoint.py‎ (مستثناة من ترويسة ‎X-Claude-Hub‎ في LocalGuard) ───────────────────
+    def refuse(e: endpoint.Refused) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+    def meta(request: Request) -> tuple:
+        return {k.lower(): v for k, v in request.headers.items()}, request.client.host if request.client else ""
+
+    @router.options(endpoint.PATH)
+    async def sync_preflight(request: Request):
+        try:
+            return Response(status_code=204, headers=endpoint.preflight(*meta(request), port))
+        except endpoint.Refused as e:
+            return refuse(e)
+
+    @router.post(endpoint.PATH)
+    async def sync_claude(request: Request):
+        try:
+            origin = endpoint.check(*meta(request), port, tokens)
+            raw = b""
+            async for chunk in request.stream():
+                raw += chunk
+                if len(raw) > endpoint.MAX_BODY:
+                    raise endpoint.Refused(413, "الحمولة أكبر من الحد")
+            payload = endpoint.parse(raw)
+        except endpoint.Refused as e:
+            return refuse(e)
+        try:
+            result = await run_in_threadpool(endpoint.apply, archive, payload)
+        except ArchiveError as e:
+            return JSONResponse({"detail": str(e)}, status_code=e.status, headers=endpoint.cors_headers(origin))
+        return JSONResponse(result, headers=endpoint.cors_headers(origin))
 
     @router.put("/api/sync/config")
     async def config(request: Request):

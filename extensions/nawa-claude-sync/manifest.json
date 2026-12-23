@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Nawa Claude Sync",
+  "version": "0.1.0",
+  "description": "Sends the claude.ai conversation or memory page you are viewing to your local Nawa IDE, only when you click Sync to Nawa.",
+  "minimum_chrome_version": "102",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "action": { "default_title": "Sync to Nawa", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "service_worker": "background.js" }
+}
