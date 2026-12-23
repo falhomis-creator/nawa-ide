@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nawa IDE</title>
+<link rel="icon" href="/ide/favicon.svg" type="image/svg+xml">
+<script>
+  // Theme, direction and language before first paint (no flash). Keys shared with the chat shell: nawa.theme, nawa.dir.
+  (function () {
+    var d = document.documentElement, get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    var lang = get('nawa.lang') === 'en' ? 'en' : 'ar', dir = get('nawa.dir');
+    d.dataset.theme = get('nawa.theme') === 'dark' ? 'dark' : 'light';
+    d.lang = lang;
+    d.dir = dir === 'ltr' || dir === 'rtl' ? dir : (lang === 'en' ? 'ltr' : 'rtl');
+  })();
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

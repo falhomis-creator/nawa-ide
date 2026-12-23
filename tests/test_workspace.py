@@ -858,6 +858,101 @@ class GitWrite(GitBase):
         self.assertNotIn("shell=True", Path(HUB, "workspace", "git.py").read_text(encoding="utf-8"))
 
 
+class IdeShell(unittest.TestCase):
+    """المهمة 6 — بناء واجهة مساحة الكود على ‎/ide/‎: ملفات ثابتة داخل مجلد البناء فقط، وصفحة إرشاد حين لا بناء."""
+
+    def setUp(self):
+        from fastapi import FastAPI
+        self.dir = Path(tempfile.mkdtemp(prefix="ws-ide-")).resolve()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.dist = self.dir / "web" / "dist"
+        self.dist.mkdir(parents=True)
+        self.app = FastAPI()
+        self.app.include_router(routes.build_router(lambda: [], None, PORT, web_dist=self.dist))
+
+    def build(self):
+        (self.dist / "assets").mkdir()
+        (self.dist / "index.html").write_text('<!doctype html><div id="root"></div><script type="module" src="/ide/assets/index-a1b2.js"></script>', encoding="utf-8")
+        (self.dist / "assets" / "index-a1b2.js").write_text("console.log('ide')", encoding="utf-8")
+        (self.dist / "assets" / "index-c3d4.css").write_text(":root{}", encoding="utf-8")
+        (self.dist / "assets" / "codicon-e5f6.ttf").write_bytes(b"\0\1\2")
+        (self.dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+
+    def get(self, path, **kw):
+        return asgi(self.app, "GET", path, **kw)
+
+    def test_guide_page_when_there_is_no_build(self):
+        for path in ("/ide/", "/ide/assets/index-a1b2.js", "/ide/any/inner/path"):
+            st, body, hdrs = self.get(path)
+            self.assertEqual(st, 200, path)
+            self.assertEqual(hdrs["x-nawa-ide"], "missing-build")
+            self.assertEqual(hdrs["cache-control"], "no-store")                           # بعد البناء تظهر الواجهة فوراً
+            page = body.decode("utf-8")
+            self.assertEqual(page.count("bash bin/build_ide.sh"), 2)                      # مرة بالعربية ومرة بالإنجليزية
+            self.assertIn("مساحة الكود لم تُبنَ بعد", page)
+            self.assertIn("has not been built yet", page)
+            self.assertIn('href="/"', page)
+            self.assertNotIn(str(self.dir), page)                                         # لا مسارات من القرص في الصفحة
+            self.assertNotIn("http://", page)
+            self.assertNotIn("https://", page)                                            # لا CDN ولا مورد خارجي
+        from workspace import webui
+        self.assertIn("npm", webui.guide_page(npm=False))
+        self.assertNotIn("Node.js", webui.guide_page(npm=True))
+
+    def test_serves_the_build_with_the_app_page_for_inner_paths(self):
+        self.build()
+        index = (self.dist / "index.html").read_bytes()
+        for path in ("/ide/", "/ide/index.html", "/ide/files/deep/inner", "/ide/assets"):
+            st, body, hdrs = self.get(path)
+            self.assertEqual((st, body), (200, index), path)
+            self.assertTrue(hdrs["content-type"].startswith("text/html"))
+            self.assertEqual(hdrs["cache-control"], "no-cache")                           # الصفحة تُراجَع دائماً؛ الأصول ببصمتها
+            self.assertEqual(hdrs["x-content-type-options"], "nosniff")
+            self.assertNotIn("x-nawa-ide", hdrs)
+        for name, kind in (("index-a1b2.js", "text/javascript"), ("index-c3d4.css", "text/css"), ("codicon-e5f6.ttf", "font/ttf")):
+            st, body, hdrs = self.get("/ide/assets/" + name)
+            self.assertEqual((st, body), (200, (self.dist / "assets" / name).read_bytes()), name)
+            self.assertTrue(hdrs["content-type"].startswith(kind), hdrs["content-type"])
+            self.assertEqual(hdrs["cache-control"], "public, max-age=31536000, immutable")
+            self.assertEqual(hdrs["x-content-type-options"], "nosniff")
+        st, _, hdrs = self.get("/ide/favicon.svg")
+        self.assertEqual((st, hdrs["content-type"], hdrs["cache-control"]), (200, "image/svg+xml", "no-cache"))
+        for path in ("/ide/assets/missing-0000.js", "/ide/nothing.css", "/ide/assets/index-a1b2.js/x.js"):
+            self.assertEqual(self.get(path)[0], 404, path)                                # أصل مفقود ⇒ 404 لا صفحة التطبيق
+        st, _, hdrs = self.get("/ide", query={"root": "/x y", "file": "a.py"})
+        self.assertEqual((st, hdrs["location"]), (307, "/ide/?root=%2Fx+y&file=a.py"))   # الرابط العميق يبقى بعد التحويل
+
+    def test_paths_never_leave_the_build_folder(self):
+        from workspace import webui
+        self.build()
+        (self.dist.parent / "secret.txt").write_text("sk-outside", encoding="utf-8")
+        (self.dist.parent / "package.json").write_text("{}", encoding="utf-8")
+        (self.dist / ".env").write_text("KEY=1", encoding="utf-8")
+        (self.dist / ".git").mkdir()
+        (self.dist / ".git" / "config.txt").write_text("x", encoding="utf-8")
+        os.symlink(self.dist.parent / "secret.txt", self.dist / "link.txt")
+        os.symlink(self.dist.parent, self.dist / "assets" / "up")
+        bad = ("../secret.txt", "assets/../../secret.txt", "assets/../../package.json", "./../secret.txt", ".env", ".git/config.txt", "link.txt",
+               "assets/up/secret.txt", "assets\\..\\..\\secret.txt", "..\\secret.txt", "assets/index-a1b2.js\0.txt", "C:/secret.txt",
+               str(self.dist.parent / "secret.txt"), "//" + str(self.dist.parent / "secret.txt"), "assets/./index-a1b2.js")
+        for rel in bad:
+            self.assertIsNone(webui.resolve(self.dist, rel), rel)
+            st, body, _ = self.get("/ide/" + rel)
+            self.assertEqual(st, 404, rel)
+            self.assertNotIn(b"sk-outside", body if isinstance(body, bytes) else json.dumps(body).encode())
+        self.assertIsNone(webui.resolve(self.dir / "missing", "index.html"))
+        self.assertEqual(webui.resolve(self.dist, "assets/index-a1b2.js")[0], self.dist / "assets" / "index-a1b2.js")
+
+    def test_only_loopback_clients_reach_the_shell(self):
+        self.build()
+        for client in ("192.168.1.20", "10.0.0.5", "::ffff:192.168.1.20", "8.8.8.8"):
+            for path in ("/ide/", "/ide/assets/index-a1b2.js", "/ide"):
+                st, body, _ = self.get(path, client=client)
+                self.assertEqual(st, 403, (client, path))
+                self.assertNotIn("index-a1b2", json.dumps(body, ensure_ascii=False) if not isinstance(body, bytes) else body.decode())
+        self.assertEqual(self.get("/ide/", client="::1")[0], 200)
+
+
 class Boundaries(unittest.TestCase):
     def imports_of(self, f):
         out = set()

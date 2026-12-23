@@ -9,14 +9,15 @@ import asyncio
 import atexit
 import base64
 import json
+from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from starlette.requests import HTTPConnection
 
-from . import Workspace, WorkspaceError, guard
+from . import Workspace, WorkspaceError, guard, webui
 from .terminal import INPUT_MAX, Subscriber
 
 HEARTBEAT = 15.0                 # ثوانٍ بين نبضات SSE
@@ -29,7 +30,8 @@ def only_local(conn: HTTPConnection) -> None:
         raise HTTPException(403, "مساحة العمل متاحة للعميل المحلي فقط")
 
 
-def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str], bool]] = None, port: int = 4321) -> APIRouter:
+def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str], bool]] = None, port: int = 4321,
+                 web_dist: Optional[Path] = None) -> APIRouter:
     """roots(): ‎[{"root", "label", "source"}]‎ من المشاريع المسجلة والمجلدات المحفوظة · loop_running(real): حلقة handoff على الجذر."""
     router = APIRouter(dependencies=[Depends(only_local)])
     ws = Workspace(roots, loop_running)
@@ -300,5 +302,24 @@ def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str
                 await websocket.close(code=code)
             except (RuntimeError, WebSocketDisconnect, OSError):
                 pass
+
+    # ── واجهة مساحة الكود: بناء ‎web/dist‎ على ‎/ide/‎ (ملفات ثابتة خلف الحارس نفسه) ───────────────────────────
+    dist = Path(web_dist) if web_dist is not None else webui.DIST
+    nosniff = {"X-Content-Type-Options": "nosniff"}
+
+    @router.get("/ide", include_in_schema=False)
+    async def ide_root(request: Request):
+        query = request.url.query
+        return RedirectResponse("/ide/" + ("?" + query if query else ""), status_code=307)
+
+    @router.get("/ide/{rel:path}", include_in_schema=False)
+    async def ide_file(rel: str = ""):
+        if not await run_in_threadpool(webui.has_build, dist):
+            return HTMLResponse(webui.guide_page(), headers={**nosniff, "Cache-Control": "no-store", "X-Nawa-Ide": "missing-build"})
+        found = await run_in_threadpool(webui.resolve, dist, rel)
+        if found is None:
+            raise HTTPException(404, "غير موجود")
+        path, kind, cache = found
+        return FileResponse(path, media_type=kind, headers={**nosniff, "Cache-Control": cache})
 
     return router

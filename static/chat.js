@@ -36,7 +36,7 @@
         '<button class="on" role="tab" aria-selected="true">محادثة</button>' +
         '<button id="chNavArchive" role="tab" title="أرشيف كلود">الأرشيف</button>' +
         '<button id="chClose" role="tab" title="لوحة المشاريع والحلقات">المشاريع</button>' +
-        '<button class="fit mono" dir="ltr" disabled title="مساحة الكود — المرحلة 3">&lt;/&gt;</button></div></div>' +
+        '<button id="chNavIde" class="fit mono" dir="ltr" role="tab" title="مساحة الكود: الملفات والمحرر و Git والطرفية">&lt;/&gt;</button></div></div>' +
       '<div class="px-3 pb-2 flex items-center gap-1">' +
         '<input id="chSearch" class="chSearch" dir="auto" placeholder="ابحث في المحادثات…" autocomplete="off" aria-label="بحث في المحادثات">' +
         '<button data-sc="hub" class="chSc" title="محادثات اللوحة فقط">اللوحة</button>' +
@@ -1275,6 +1275,8 @@
   const nav = v => { if (window.NawaNav) window.NawaNav.go(v); else if (v === 'chat') open(); else { close(); if (v === 'archive' && window.HubArchive) window.HubArchive.open(); } };
   el('chClose').onclick = () => nav('projects');
   el('chNavArchive').onclick = () => nav('archive');
+  // مساحة الكود (المواصفة 004) صفحة مستقلة على ‎/ide/‎؛ تُفتح على مجلد المحادثة الحالي إن كان من جذورها
+  el('chNavIde').onclick = () => { const r = (C.ws || {}).root; window.location.assign('/ide/' + (r ? '?root=' + encodeURIComponent(r) : '')); };
   // طيّ العمودين وتبديل السمة والاتجاه — كلها تُحفظ
   root.classList.toggle('noSide', LS.get('nawa.side.off', '0') === '1');
   root.classList.toggle('noSide2', LS.get('nawa.side2.off', window.innerWidth < 1180 ? '1' : '0') === '1');
@@ -1305,5 +1307,13 @@
   const bridge = { root, el, api, toast, e, modal, closeModal, udiff: udiffHtml, pick: pickMode, state: () => C, openConv, refreshCfg, paintTools,
     turn: () => ({ provider: C.provider, account: C.account, model: currentModel(), effort: el('chEffort').value, env: (C.ws || {}).env, project: el('chProject').value }) };
   notify('init', bridge);
-  window.HubChat = { open, close, isOpen: () => C.open };
+  // رابط عميق من مساحة الكود (‎/?compose=<نص>‎): يضع النص في مربع الرسالة — مثل إشارة ‎@terminal‎ — ولا يرسله
+  function compose(text) {
+    const t = String(text || '').slice(0, 2000);
+    if (!t) return;
+    input.value = input.value ? input.value.replace(/\s*$/, ' ') + t : t;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  }
+  window.HubChat = { open, close, compose, isOpen: () => C.open };
 })();

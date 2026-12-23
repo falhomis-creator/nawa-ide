@@ -1,0 +1,26 @@
+{
+  "name": "nawa-ide-web",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "description": "Nawa IDE workspace shell (spec 004): Vite + React + TypeScript, Monaco and xterm.js, served at /ide/ by the hub",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "monaco-editor": "0.52.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9.3",
+    "vite": "^7.0.0"
+  }
+}

@@ -127,8 +127,28 @@ class Shell(unittest.TestCase):
             self.assertIn('class="seg"', src)
             for label in ("محادثة", "الأرشيف", "المشاريع"):
                 self.assertIn(">" + label + "<", src)
-        self.assertIn("&lt;/&gt;", self.html)                                                # الموضع التمهيدي لمساحة الكود
+        self.assertIn("&lt;/&gt;", self.html)                                                # زر مساحة الكود (المواصفة 004)
         self.assertIn("&lt;/&gt;", self.chat)
+
+    def test_code_button_opens_the_ide_and_the_way_back_works(self):
+        """004 T6 — ‎</>‎ صار زراً فعّالاً يفتح ‎/ide/‎ (بمجلد المحادثة)، والعودة برابط ‎/?compose=‎ تضع النص في مربع الرسالة دون إرساله."""
+        for src, bid in ((self.html, "btnIde"), (self.chat, "chNavIde")):
+            tag = re.search(r'<button id="%s"[^>]*>&lt;/&gt;</button>' % bid, src)
+            self.assertIsNotNone(tag, bid)
+            self.assertNotIn("disabled", tag.group(0))
+            self.assertIn('class="fit mono"', tag.group(0))
+        self.assertIn("$('btnIde').onclick = () => { window.location.assign('/ide/'); };", self.html)
+        self.assertIn("window.location.assign('/ide/' + (r ? '?root=' + encodeURIComponent(r) : ''))", self.chat)
+        self.assertIn("window.HubChat = { open, close, compose, isOpen: () => C.open };", self.chat)
+        compose = self.chat[self.chat.index("function compose(text)"):self.chat.index("window.HubChat = {")]
+        self.assertIn(".slice(0, 2000)", compose)                                            # نص محدود الطول
+        self.assertIn("input.value =", compose)                                              # قيمة حقل لا HTML
+        self.assertNotIn("innerHTML", compose)
+        self.assertNotIn("send(", compose)                                                   # يُملأ المربع ولا يُرسَل شيء
+        nav = self.html[self.html.index("window.NawaNav = {"):self.html.index("window.NawaNav.start();")]
+        self.assertIn("new URLSearchParams(window.location.search).get('compose')", nav)
+        self.assertIn("window.history.replaceState(null, '', window.location.pathname)", nav)   # الرابط يُنظَّف فلا يتكرر عند التحديث
+        self.assertIn("Promise.resolve(chat.open()).then(() => chat.compose(text))", nav)
 
     def test_legacy_ids_survive(self):
         for needle in ('id="btnChat"', 'id="btnArchive"', 'id="btnAccounts"', 'id="btnProviders"', 'id="projectList"', 'id="accountsView"', 'id="content"',
@@ -407,6 +427,135 @@ class Served(ta.ChatBase):
         for banned in ("localStorage", "sessionStorage", "document.cookie", "console.", "clipboard"):
             self.assertNotIn(banned, sy, banned)                                         # الرمز يُعرض فقط: لا يُحفظ ولا يُسجَّل
         self.assertEqual(sy.count("r.token"), 1)
+
+
+WEB = Path(HUB, "web")
+ARABIC = re.compile(r"[\u0600-\u06FF]")
+COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(")
+
+
+def web_sources():
+    return sorted(p for p in (WEB / "src").rglob("*") if p.suffix in (".ts", ".tsx", ".css"))
+
+
+def dict_keys(name: str) -> list:
+    return re.findall(r"^\s*'([\w.]+)':", (WEB / "src" / "i18n" / name).read_text(encoding="utf-8"), re.M)
+
+
+class IdeShell(unittest.TestCase):
+    """004 الجولة 2 — عقود مشروع ‎web/‎ الثابتة: الهوية نفسها برموزها، قاموسان متطابقان، لا CDN، ولا نص عربي داخل المكوّنات."""
+
+    def test_project_layout_and_build_setup(self):
+        import json
+        for rel in ("package.json", "package-lock.json", "tsconfig.json", "vite.config.ts", "index.html", "src/main.tsx", "src/app/App.tsx",
+                    "src/api/client.ts", "src/i18n/ar.ts", "src/i18n/en.ts", "src/theme/tokens.css"):
+            self.assertTrue((WEB / rel).is_file(), rel)
+        pkg = json.loads((WEB / "package.json").read_text(encoding="utf-8"))
+        self.assertTrue(pkg["private"])
+        self.assertEqual(set(pkg["dependencies"]), {"react", "react-dom", "monaco-editor", "@xterm/xterm", "@xterm/addon-fit"})
+        for name, version in pkg["dependencies"].items():
+            self.assertRegex(version, r"^\d+\.\d+\.\d+$", name)                             # إصدارات مثبّتة: بناء يتكرر كما هو
+        self.assertEqual(pkg["scripts"]["build"], "tsc --noEmit && vite build")
+        lock = json.loads((WEB / "package-lock.json").read_text(encoding="utf-8"))
+        self.assertEqual(lock["lockfileVersion"], 3)
+        for name, entry in lock["packages"].items():
+            if name:
+                self.assertTrue(entry["resolved"].startswith("https://registry.npmjs.org/"), name)
+                self.assertTrue(entry["integrity"].startswith("sha512-"), name)
+        for name in pkg["dependencies"]:
+            self.assertEqual(lock["packages"]["node_modules/" + name]["version"], pkg["dependencies"][name])
+        vite = (WEB / "vite.config.ts").read_text(encoding="utf-8")
+        self.assertIn("base: '/ide/'", vite)
+        self.assertIn("host: '127.0.0.1'", vite)                                             # خادم التطوير محلي فقط
+        script = Path(HUB, "bin", "build_ide.sh").read_text(encoding="utf-8")
+        self.assertIn("npm ci --prefer-offline --ignore-scripts", script)
+        self.assertIn("--dns-result-order=ipv4first", script)
+        self.assertTrue(os.access(Path(HUB, "bin", "build_ide.sh"), os.X_OK))
+        ignore = Path(HUB, ".gitignore").read_text(encoding="utf-8").split()
+        self.assertIn("node_modules/", ignore)
+        self.assertIn("dist/", ignore)
+        tracked = subprocess.run(["git", "-C", HUB, "ls-files", "web"], capture_output=True, text=True).stdout.split()
+        self.assertFalse([f for f in tracked if "/node_modules/" in f or "/dist/" in f])    # لا بناء ولا حزم في المستودع
+
+    def test_start_script_builds_without_blocking_or_failing(self):
+        start = Path(HUB, "start.sh").read_text(encoding="utf-8")
+        step = start[start.index("web/dist/index.html"):start.index("unset CLAUDECODE")]
+        self.assertIn("command -v npm", step)
+        self.assertIn("( bash bin/build_ide.sh > data/ide-build.log 2>&1 || true ) &", step)   # في الخلفية وغير قاتلة
+        self.assertLess(start.index("already running"), start.index("web/dist/index.html"))  # لا بناء ثانٍ إن كانت اللوحة تعمل
+
+    def test_tokens_are_the_same_identity_in_both_themes(self):
+        """الرموز في ‎tokens.css‎ هي رموز ‎static/index.html‎ نفسها اسماً وقيمة، في السمتين."""
+        css = (WEB / "src" / "theme" / "tokens.css").read_text(encoding="utf-8")
+        html = read("index.html")
+
+        def tokens(text, selector):
+            body = block(text, selector)
+            found = re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body)                           # ثلاثيات ‎R G B‎ خرائط Tailwind للواجهة القائمة وحدها
+            return {k: re.sub(r"\s+", "", v).lower() for k, v in found if not re.fullmatch(r"\d+\s+\d+\s+\d+", v.strip())}
+        for selector in (":root", '[data-theme="dark"]'):
+            mine, theirs = tokens(css, selector), tokens(html, selector)
+            self.assertGreaterEqual(len(theirs), 25, selector)
+            for name, value in theirs.items():
+                self.assertEqual(mine.get(name), value, (selector, name))
+        self.assertEqual(tokens(css, ":root")["--accent"], "#d97757")
+        self.assertEqual(tokens(css, ":root")["--bg"], "#faf9f5")
+
+    def test_no_literal_colours_outside_the_tokens_file(self):
+        for f in web_sources():
+            if f.name == "tokens.css":
+                continue
+            src = f.read_text(encoding="utf-8")
+            self.assertIsNone(COLOR.search(src), f"{f.relative_to(WEB)}: {COLOR.search(src) and COLOR.search(src).group(0)}")
+        self.assertIsNone(COLOR.search((WEB / "index.html").read_text(encoding="utf-8")))
+
+    def test_dictionaries_match_and_cover_every_key_in_use(self):
+        ar, en = dict_keys("ar.ts"), dict_keys("en.ts")
+        self.assertGreaterEqual(len(ar), 60)
+        self.assertEqual(len(ar), len(set(ar)))                                              # لا مفتاح مكرر
+        self.assertEqual(len(en), len(set(en)))
+        self.assertEqual(set(ar), set(en))
+        self.assertIn("export const en: Record<Key, string> = {", (WEB / "src" / "i18n" / "en.ts").read_text(encoding="utf-8"))   # والمترجم يفرضه أيضاً
+        used = set()
+        for f in web_sources():
+            if f.suffix != ".css":
+                used.update(re.findall(r"\bt\(\s*'([\w.]+)'", f.read_text(encoding="utf-8")))
+        self.assertGreaterEqual(len(used), 15)
+        self.assertEqual(used - set(ar), set())
+        self.assertTrue(ARABIC.search((WEB / "src" / "i18n" / "ar.ts").read_text(encoding="utf-8")))
+
+    def test_no_arabic_text_inside_components(self):
+        """AC-2.4 — النص في القاموسين وحدهما: لا حرف عربي في مكوّن أو نمط أو في صفحة الدخول."""
+        for f in web_sources() + [WEB / "index.html", WEB / "vite.config.ts"]:
+            if f.parent.name == "i18n" and f.name in ("ar.ts", "en.ts"):
+                continue
+            hit = ARABIC.search(f.read_text(encoding="utf-8"))
+            self.assertIsNone(hit, f"{f.relative_to(WEB)}: {hit and hit.group(0)}")
+
+    def test_no_cdn_and_no_external_resource(self):
+        for f in web_sources() + [WEB / "index.html"]:
+            src = f.read_text(encoding="utf-8")
+            self.assertNotRegex(src, r"https?://", str(f.relative_to(WEB)))
+            self.assertNotRegex(src, r"""(?:src|href)=["']//""", str(f.relative_to(WEB)))
+        client = (WEB / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+        self.assertIn("'X-Claude-Hub': '1'", client)                                         # ترويسة اللوحة على كل طلب
+        self.assertIn("credentials: 'same-origin'", client)
+
+    def test_theme_direction_and_language_keys_are_shared_with_the_chat_shell(self):
+        prefs = (WEB / "src" / "app" / "prefs.ts").read_text(encoding="utf-8")
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        for key in ("nawa.theme", "nawa.dir", "nawa.lang"):
+            self.assertIn("'" + key + "'", prefs)
+            self.assertIn("'" + key + "'", page)                                             # قبل أول رسم: لا وميض
+        self.assertIn("nawa.theme", read("index.html"))
+        self.assertIn("LS.get('nawa.dir', 'rtl')", read("chat.js"))
+        self.assertIn("lang === 'en' ? 'ltr' : 'rtl'", prefs)                                # تبديل اللغة يقلب الاتجاه
+        self.assertIn('<html lang="ar" dir="rtl" data-theme="light">', page)                 # الافتراضي: عربي فاتح
+        app = (WEB / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
+        self.assertIn("remember('nawa.view', view);", app)                                   # العودة إلى اللوحة المطلوبة في الواجهة القائمة
+        css = (WEB / "src" / "app" / "app.css").read_text(encoding="utf-8")
+        for physical in ("margin-left", "margin-right", "padding-left", "padding-right", "border-left", "border-right", "text-align: right"):
+            self.assertNotIn(physical, css.replace(".hit .ln { color: var(--text-3); margin-right: 8px; }", ""), physical)   # خصائص منطقية
 
 
 class Syntax(unittest.TestCase):

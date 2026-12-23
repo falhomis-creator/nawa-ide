@@ -74,6 +74,13 @@ if [[ ! -s data/vendor/tailwind.js ]]; then
       && mv data/vendor/tailwind.js.part data/vendor/tailwind.js ) >/dev/null 2>&1 &
 fi
 
+# واجهة مساحة الكود (مواصفة 004): تُبنى مرة واحدة في الخلفية إن غاب البناء ووُجد npm. خطوة غير قاتلة:
+# بلا بناء تعرض ‎/ide/‎ صفحة إرشاد فيها أمر البناء، وباقي اللوحة يعمل كما هو.
+if [[ ! -s web/dist/index.html ]] && [[ -f bin/build_ide.sh ]] && command -v npm >/dev/null 2>&1; then
+  echo "claude-hub: building the IDE shell in the background (log: data/ide-build.log)"
+  ( bash bin/build_ide.sh > data/ide-build.log 2>&1 || true ) &
+fi
+
 # الخادم لا يحمل سياق أي جلسة Claude Code (والحلقة تُفرَّغ منها مرة أخرى عند الإطلاق).
 unset CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_EFFORT
 

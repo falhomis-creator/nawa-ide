@@ -201,7 +201,8 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   check('الهبوط الافتراضي على المحادثة', chat && !chat.classList.contains('hidden'));
   check('السمة الافتراضية فاتحة', d.documentElement.dataset.theme === 'light');
   check('الأعمدة الثلاثة', !!$('#chSide') && !!$('#chSide2') && !!$('#chMain'));
-  check('المبدّل العلوي والموضع التمهيدي لـ </>', $$('#chSide .seg button').length === 4 && $('#chSide .seg button[disabled]').textContent === '</>');
+  check('المبدّل العلوي وزر مساحة الكود </>', $$('#chSide .seg button').length === 4 && $('#chNavIde').textContent === '</>' && !$('#chNavIde').disabled
+    && !$('#btnIde').disabled && typeof w.HubChat.compose === 'function');
 
   // السمة: تبديل فوري يُحفظ
   click($('#chThemeBtn'));

@@ -177,12 +177,12 @@
       </div>
       <button id="btnTheme" class="ibtn" title="تبديل السمة: فاتح / داكن" aria-label="تبديل السمة">◐</button>
     </div>
-    <!-- المبدّل العلوي نفسه في كل اللوحات: محادثة · الأرشيف · المشاريع (و ‎</>‎ لمساحة الكود في المرحلة 3) -->
+    <!-- المبدّل العلوي نفسه في كل اللوحات: محادثة · الأرشيف · المشاريع، و ‎</>‎ يفتح مساحة الكود على ‎/ide/‎ (المواصفة 004) -->
     <div class="px-3 pb-2"><div class="seg" role="tablist" aria-label="اللوحات">
       <button id="btnChat" role="tab" title="المحادثة والوكيل">محادثة</button>
       <button id="btnArchive" role="tab" title="أرشيف كلود">الأرشيف</button>
       <button class="on" role="tab" aria-selected="true">المشاريع</button>
-      <button class="fit mono" dir="ltr" disabled title="مساحة الكود — المرحلة 3">&lt;/&gt;</button>
+      <button id="btnIde" class="fit mono" dir="ltr" role="tab" title="مساحة الكود: الملفات والمحرر و Git والطرفية">&lt;/&gt;</button>
     </div></div>
     <div class="px-2"><button id="btnAccounts" class="w-full text-right px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-300 flex items-center gap-2">
       <span>⚙</span><span class="font-semibold">الحسابات (المحركات)</span><span id="accBadge" class="hidden mr-auto chip yellow"></span></button></div>
@@ -1473,10 +1473,23 @@ window.NawaNav = {
     if (chat && chat.close) chat.close();
     if (v === 'archive') { if (arc) arc.open(); } else if (arc) arc.close();
   },
-  start() { let v = 'chat'; try { v = localStorage.getItem(this.KEY) || 'chat'; } catch (e) { /* */ } if (v !== 'projects') this.go(v); },
+  // رابط عميق من مساحة الكود: ‎/?compose=<نص>‎ يفتح المحادثة ويضع النص في مربع الرسالة دون إرساله، ثم ينظّف العنوان
+  compose(text) {
+    const chat = window.HubChat;
+    if (!chat || !chat.compose) return;
+    try { localStorage.setItem(this.KEY, 'chat'); } catch (e) { /* وضع خاص */ }
+    Promise.resolve(chat.open()).then(() => chat.compose(text));
+  },
+  start() {
+    let text = '';
+    try { text = new URLSearchParams(window.location.search).get('compose') || ''; } catch (e) { /* */ }
+    if (text) { try { window.history.replaceState(null, '', window.location.pathname); } catch (e) { /* */ } this.compose(text); return; }
+    let v = 'chat'; try { v = localStorage.getItem(this.KEY) || 'chat'; } catch (e) { /* */ } if (v !== 'projects') this.go(v);
+  },
 };
 $('btnChat').onclick = () => window.NawaNav.go('chat');
 $('btnArchive').onclick = () => window.NawaNav.go('archive');
+$('btnIde').onclick = () => { window.location.assign('/ide/'); };
 window.NawaNav.start();
 </script>
 </body>

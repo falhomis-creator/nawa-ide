@@ -326,7 +326,7 @@ class Boundaries(unittest.TestCase):
     def test_workspace_is_a_leaf_wired_only_in_the_server(self):
         """004 G-03 — ‎server → workspace → project_tools‎ فقط؛ ‎agent/‎ لا تستوردها ولا العكس، و ‎@terminal‎ تصل بالحقن في ‎server.py‎."""
         pkg = sorted(Path(HUB, "workspace").glob("*.py"))
-        self.assertEqual({f.name for f in pkg}, {"__init__.py", "roots.py", "files.py", "search.py", "git.py", "terminal.py", "termtext.py", "guard.py", "routes.py"})
+        self.assertEqual({f.name for f in pkg}, {"__init__.py", "roots.py", "files.py", "search.py", "git.py", "terminal.py", "termtext.py", "guard.py", "routes.py", "webui.py"})
         for f in pkg:
             for banned in ("agent", "chat_module", "server", "archive_module", "sync", "mcp_client", "providers", "anthropic"):
                 self.assertEqual(ta.imported_names(f, banned), set(), (f.name, banned))

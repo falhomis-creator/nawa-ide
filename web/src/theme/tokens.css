@@ -1,0 +1,36 @@
+/* Warm Minimalist design tokens — the ONLY file in web/ allowed to contain colour literals.
+   Same names and values as the <style> block of static/index.html, so both shells look like one product. */
+:root {
+  --bg: #FAF9F5; --card: #FFFFFF; --surface: #F0EEE7; --sunken: #F5F4EE; --field: #FFFFFF;
+  --border: #E6E4DD; --border-2: #D8D5CB;
+  --text: #1C1B18; --text-2: #6E6C65; --text-3: #8B887F;
+  --accent: #D97757; --accent-2: #C96A4B; --accent-ink: #FFFFFF; --accent-soft: rgba(217, 119, 87, .12); --busy: #EAB308;
+  --ok: #1F7A57; --ok-bg: #E7F4EC; --ok-line: #B7DEC7;
+  --err: #B5402D; --err-bg: #FBECE8; --err-line: #EFC2B8;
+  --warn: #8A6000; --warn-bg: #FBF4DA; --warn-line: #EBD9A0;
+  --info: #2A6F97; --info-bg: #E6F1F7; --info-line: #B9D8E8;
+  --code: #A6492A; --link: #B4532E;
+  --overlay: rgba(28, 27, 24, .32); --shadow: 0 1px 2px rgba(28, 27, 24, .05), 0 6px 20px rgba(28, 27, 24, .06);
+  --r-card: 14px; --r-composer: 18px;
+  /* terminal palette (ANSI 0-7 normal, 8-15 bright), tuned for the warm light surface */
+  --ansi-0: #1C1B18; --ansi-1: #B5402D; --ansi-2: #1F7A57; --ansi-3: #8A6000; --ansi-4: #2A6F97; --ansi-5: #8E4A8A; --ansi-6: #1F7A7A; --ansi-7: #6E6C65;
+  --ansi-8: #8B887F; --ansi-9: #D0553F; --ansi-10: #2A9A6E; --ansi-11: #B07C00; --ansi-12: #3A8DBE; --ansi-13: #A95FA5; --ansi-14: #2B9C9C; --ansi-15: #1C1B18;
+  --sel: #EBD9CF;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #1F1E1B; --card: #282724; --surface: #32312D; --sunken: #1A1917; --field: #1A1917;
+  --border: #3B3A36; --border-2: #4C4A45;
+  --text: #F3F1EA; --text-2: #ACA99F; --text-3: #8A877E;
+  --accent: #D97757; --accent-2: #E08A6D; --accent-ink: #1F1E1B; --accent-soft: rgba(217, 119, 87, .18); --busy: #EAB308;
+  --ok: #4CC38A; --ok-bg: #17392A; --ok-line: #2A5A41;
+  --err: #F0806E; --err-bg: #3A1B16; --err-line: #6B2B22;
+  --warn: #E9C05A; --warn-bg: #352B10; --warn-line: #6A5518;
+  --info: #7FC1E3; --info-bg: #14303E; --info-line: #2A566B;
+  --code: #E9A58C; --link: #E59A7F;
+  --overlay: rgba(0, 0, 0, .6); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+  --ansi-0: #1A1917; --ansi-1: #F0806E; --ansi-2: #4CC38A; --ansi-3: #E9C05A; --ansi-4: #7FC1E3; --ansi-5: #C99BD0; --ansi-6: #6FCFCF; --ansi-7: #ACA99F;
+  --ansi-8: #8A877E; --ansi-9: #F59A8B; --ansi-10: #6FD9A5; --ansi-11: #F2D07A; --ansi-12: #9BD2EE; --ansi-13: #D9B3DF; --ansi-14: #8FE0E0; --ansi-15: #F3F1EA;
+  --sel: #4A3A32;
+  color-scheme: dark;
+}
