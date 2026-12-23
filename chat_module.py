@@ -951,12 +951,13 @@ class Chat:
         out = [CONTEXT_HEAD.format(date=time.strftime("%Y-%m-%d"))]
         parts = {"global_memory": 0, "account_memory_files": 0, "project_instructions": 0, "project_memory": 0,
                  "project_memory_files": 0, "knowledge_files": 0, "knowledge_omitted": []}
-        gm = self.read_global().strip()
+        off = {r[0] for r in con.execute("SELECT source FROM memory_sources WHERE inject = 0")}     # مصادر ذاكرة أطفأ المالك حقنها (sync/)
+        gm = "" if "local" in off else self.read_global().strip()
         if gm:
             out.append(f'<memory scope="global" source="{GLOBAL_KEY}">\n{gm}\n</memory>')
             parts["global_memory"] = len(gm)
-        for r in con.execute("SELECT path, content FROM memory_files WHERE project_uuid IS NULL ORDER BY path"):
-            if (r["content"] or "").strip():
+        for r in con.execute(f"SELECT path, content, {am.MEMORY_SOURCE_SQL} AS src FROM memory_files WHERE project_uuid IS NULL ORDER BY path"):
+            if (r["content"] or "").strip() and r["src"] not in off:
                 out.append(f'<memory scope="account" path="{r["path"]}">\n{r["content"].strip()}\n</memory>')
                 parts["account_memory_files"] += 1
         files_dir = None
@@ -967,12 +968,12 @@ class Chat:
                 if (p["prompt_template"] or "").strip():
                     out.append(f"<project_instructions>\n{p['prompt_template'].strip()}\n</project_instructions>")
                     parts["project_instructions"] = len(p["prompt_template"])
-                pm = con.execute("SELECT content FROM project_memories WHERE project_uuid = ?", (puid,)).fetchone()
-                if pm is not None and (pm[0] or "").strip():
+                pm = con.execute(f"SELECT content, {am.MEMORY_SOURCE_SQL} AS src FROM project_memories WHERE project_uuid = ?", (puid,)).fetchone()
+                if pm is not None and (pm[0] or "").strip() and pm["src"] not in off:
                     out.append(f'<memory scope="project">\n{pm[0].strip()}\n</memory>')
                     parts["project_memory"] = len(pm[0])
-                for r in con.execute("SELECT path, content FROM memory_files WHERE project_uuid = ? ORDER BY path", (puid,)):
-                    if (r["content"] or "").strip():
+                for r in con.execute(f"SELECT path, content, {am.MEMORY_SOURCE_SQL} AS src FROM memory_files WHERE project_uuid = ? ORDER BY path", (puid,)):
+                    if (r["content"] or "").strip() and r["src"] not in off:
                         out.append(f'<memory scope="project" path="{r["path"]}">\n{r["content"].strip()}\n</memory>')
                         parts["project_memory_files"] += 1
                 budget = int(st["knowledge_budget"])

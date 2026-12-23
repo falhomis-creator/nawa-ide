@@ -511,6 +511,7 @@ import chat_module  # noqa: E402 — «المحادثة»: كودها كله ف�
 from agent import routes as agent_routes  # noqa: E402 — أوضاع الوكيل ونقاط الاسترجاع و Spec-Kit: حزمة agent/
 from providers import routes as provider_routes  # noqa: E402 — حسابات ونماذج كل المزوّدين: حزمة providers/
 from mcp_client import routes as mcp_routes  # noqa: E402 — خوادم MCP واستيراد Claude Desktop: حزمة mcp_client/
+from sync import routes as sync_routes  # noqa: E402 — مرآة Claude (جلسات Code، مجلد التصدير، نقطة المزامنة): حزمة sync/
 from providers.registry import Registry  # noqa: E402
 _registry = Registry(DATA_DIR)
 _archive_router = archive_module.build_router(DATA_DIR, HUB_DIR)
@@ -522,6 +523,8 @@ app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=la
                                              loop_running=lambda root: bool(find_loop(Path(root))) or loop_lock_held(Path(root))))
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 app.include_router(mcp_routes.build_router(_chat_router.chat.mcp.store, _chat_router.chat.mcp.registry))
+app.include_router(sync_routes.build_router(_archive_router.archive, DATA_DIR, GLOBAL_MEMORY, poll=not os.environ.get("CLAUDE_HUB_DATA"),
+                                            own_sessions=lambda: {j.session_id for j in list(_chat_router.chat.jobs.values()) if j.session_id}))
 
 
 @app.get("/")

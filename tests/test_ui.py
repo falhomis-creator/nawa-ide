@@ -83,7 +83,7 @@ class Theme(unittest.TestCase):
     def test_no_literal_colors_outside_the_token_blocks(self):
         rest = self.css[self.css.index("html, body {"):]
         self.assertEqual([m for m in HEX.findall(rest) if m.lower() != "#fff"], [])
-        for name in ("chat.js", "agent.js", "speckit.js", "providers.js", "context.js", "connectors.js"):
+        for name in ("chat.js", "agent.js", "speckit.js", "providers.js", "context.js", "connectors.js", "sync.js"):
             src = read(name)
             self.assertEqual(HEX.findall(src), [], name)
             self.assertNotIn("rgba(", src, name)
@@ -226,7 +226,7 @@ class Served(ta.ChatBase):
 
     def test_ui_files_are_served(self):
         for path, marker, name in (("/agent-ui.js", b"window.HubAgent", "agent.js"), ("/speckit-ui.js", b"window.HubSpecKit", "speckit.js"),
-                                   ("/context-ui.js", b"window.HubContext", "context.js"), ("/connectors-ui.js", b"window.HubConnectors", "connectors.js")):
+                                   ("/context-ui.js", b"window.HubContext", "context.js"), ("/connectors-ui.js", b"window.HubConnectors", "connectors.js"), ("/sync-ui.js", b"window.HubSync", "sync.js")):
             st, body = self.get(path)
             self.assertEqual(st, 200, path)
             self.assertIn(marker, body)
@@ -239,7 +239,8 @@ class Served(ta.ChatBase):
         self.assertIn(b"HubChat", self.get("/chat-ui.js")[1])
 
     def test_ui_files_obey_the_local_guard(self):
-        for path in ("/agent-ui.js", "/speckit-ui.js", "/context-ui.js", "/connectors-ui.js", "/api/mcp/servers"):
+        for path in ("/agent-ui.js", "/speckit-ui.js", "/context-ui.js", "/connectors-ui.js", "/api/mcp/servers", "/sync-ui.js", "/api/sync/status",
+                     "/api/sync/memory"):
             self.assertEqual(self.get(path, host="evil.example")[0], 403, path)
 
     def test_mcp_routes_are_mounted_behind_the_guard(self):
@@ -284,6 +285,24 @@ class Served(ta.ChatBase):
         self.assertLess(session.index("Connectors / Tools"), session.index('id="cnBox"'))
         self.assertLess(session.index('id="cnBox"'), session.index(">Memory<"))
         self.assertLess(html.index('src="/connectors-ui.js"'), html.index('src="/chat-ui.js"'))
+
+    def test_sync_and_memory_sources_contract(self):
+        """003 T9 — «مزامنة» والسحب والإفلات وقسم Memory بمصادره ومفاتيح حقنه."""
+        sy, chat, html = read("sync.js"), read("chat.js"), read("index.html")
+        self.assertIn("window.HubSync = { init, conversation, scan, upload, refresh: loadMemory }", sy)
+        for needle in ("'/api/sync/memory'", "'/api/sync/memory/sources/' + encodeURIComponent(c.dataset.src), { inject: c.checked }",
+                       "'/api/sync/scan', { what }", "'/api/sync/imports/upload?filename=' + encodeURIComponent(f.name)", "'X-Claude-Hub': '1'",
+                       "'/api/sync/status'", "'/api/sync/config'", "if (st.config.sync_on_open) scan('all', true)", "addEventListener('drop'",
+                       "B.el('syBox')", "/\\.zip$/i"):
+            self.assertIn(needle, sy, needle)
+        self.assertNotIn("claude.ai/api", sy)                                                # G-08: الواجهة لا تتصل بغير اللوحة
+        self.assertNotIn("https://", sy)
+        self.assertNotIn("localStorage", sy)
+        session = chat[chat.index('<section id="agSession">'):chat.index('</section></div></aside>')]
+        self.assertLess(session.index(">Memory<"), session.index('<div id="syBox"></div>'))
+        self.assertLess(session.index('<div id="syBox"></div>'), session.index(">Checkpoints<"))
+        self.assertLess(html.index('src="/sync-ui.js"'), html.index('src="/chat-ui.js"'))
+        self.assertIn("{ code: 'Code', sync: 'Sync' }[c.origin] || 'أرشيف'", chat)             # FR-408: المصدر ظاهر في القائمة
 
 
 class Syntax(unittest.TestCase):

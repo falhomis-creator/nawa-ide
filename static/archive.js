@@ -140,7 +140,7 @@
     el('arcListInfo').textContent = r.total + ' محادثة' + (r.total > r.items.length ? ' (المعروض ' + r.items.length + ')' : '') + (A.q ? ' — نتائج «' + A.q + '»' : '');
     el('arcConvs').innerHTML = r.items.length ? r.items.map(c =>
       '<button data-c="' + esc(c.uuid) + '" class="arcC block w-full text-right px-3 py-2 border-b border-slate-900 hover:bg-slate-900">' +
-        '<div class="flex items-center gap-2"><span class="font-semibold text-slate-100 truncate" dir="auto">' + (c.starred ? '<span style="color:var(--busy)">★</span> ' : '') + (c.origin === 'hub' ? '💬 ' : '') + esc(c.name || '(بلا عنوان)') + '</span></div>' +
+        '<div class="flex items-center gap-2"><span class="font-semibold text-slate-100 truncate" dir="auto">' + (c.starred ? '<span style="color:var(--busy)">★</span> ' : '') + ({ hub: '💬 ', code: '⌨ ', sync: '⇄ ' }[c.origin] || '') + esc(c.name || '(بلا عنوان)') + '</span></div>' +
         '<div class="text-xs text-slate-500 flex gap-2"><span class="truncate" dir="auto">' + esc(c.project_name) + '</span><span class="mr-auto shrink-0" dir="ltr">' + esc(fmt(c.updated_at)) + ' · ' + c.messages + '</span></div>' +
         (c.snippet ? '<div class="text-xs text-slate-400 mt-1" dir="auto" style="word-break:break-word">' + esc(c.snippet) + '</div>' : '') +
       '</button>').join('') : '<div class="p-6 text-center text-slate-500 text-sm">' + (A.total === 0 && !A.q && !A.starred && !A.project ? 'الأرشيف فارغ. استورد ملفات تصدير Claude من الأعلى.' : 'لا نتائج.') + '</div>';

@@ -218,7 +218,7 @@
 
 **الهدف:** مزامنة تزايدية لجلسات Claude Code المحلية، ومجلد تصدير مراقَب يشمل الذاكرة السحابية، وعرض الذاكرة بمصدرها.
 **المرجع:** الركيزة 4 (FR-401…405 و 408، AC-4.1…4.3) · القرارات OD-003.13 و .14 · `plan.md` §7.
-**الملفات:** جديد `sync/` (`__init__.py` · `claude_code.py` · `exports.py` · `routes.py`) · `static/sync.js` · `tests/test_sync.py` — معدَّل `archive_module.py` (أعمدة المصدر والحقن، إضافة بحتة) · `server.py` (تركيب) · `static/index.html`.
+**الملفات:** جديد `sync/` (`__init__.py` · `claude_code.py` · `exports.py` · `state.py` · `routes.py`) · `static/sync.js` · `tests/test_sync.py` — معدَّل `archive_module.py` (أعمدة المصدر والحقن، إضافة بحتة) · `server.py` (تركيب) · `static/index.html`.
 **معايير القبول:**
 - المسح الثاني صفر إدراج؛ الإلحاق يدرج الجديد وحده؛ محادثات Nawa لا تتغير.
 - سطر تالف لا يوقف المسح.
@@ -229,14 +229,14 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_sync tests.test_archive`
 - `.venv/bin/python -W ignore -m unittest tests.test_chat`
 
-- [ ] T080 جدول `sync_files` وأعمدة `source` و `inject` (إضافة بحتة)
-- [ ] T081 `sync/claude_code.py`: قراءة JSONL من الإزاحة وتحويل الأسطر إلى رسائل ومشاريع
-- [ ] T082 مصادر المسح (WSL وويندوز الاختياري) والاستطلاع الدوري الاختياري
-- [ ] T083 `sync/exports.py`: مجلد `data/imports/` والبصمة والنقل إلى `done/`
-- [ ] T084 الذاكرة السحابية وتعليمات المشاريع في الاستيراد التفاضلي
-- [ ] T085 مسارات `/api/sync/*` وتركيبها
-- [ ] T086 `static/sync.js`: زر المزامنة والسحب والإفلات وقسم Memory بمصادره ومفاتيحه
-- [ ] T087 ملفات اصطناعية (JSONL و ZIP) والاختبارات
+- [x] T080 جدول `sync_files` وعمود `source` وجدول `memory_sources` لمفتاح الحقن لكل مصدر (إضافة بحتة)
+- [x] T081 `sync/claude_code.py`: قراءة JSONL من الإزاحة وتحويل الأسطر إلى رسائل ومشاريع
+- [x] T082 مصادر المسح (WSL وويندوز الاختياري) والاستطلاع الدوري الاختياري
+- [x] T083 `sync/exports.py`: مجلد `data/imports/` والبصمة والنقل إلى `done/`
+- [x] T084 الذاكرة السحابية وتعليمات المشاريع في الاستيراد التفاضلي
+- [x] T085 مسارات `/api/sync/*` وتركيبها
+- [x] T086 `static/sync.js`: زر المزامنة والسحب والإفلات وقسم Memory بمصادره ومفاتيحه
+- [x] T087 ملفات اصطناعية (JSONL و ZIP) والاختبارات
 
 ## المهمة 10 — نقطة المزامنة، إضافة المتصفح، والإغلاق
 

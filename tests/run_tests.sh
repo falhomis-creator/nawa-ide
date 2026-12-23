@@ -544,7 +544,7 @@ s_v3_python() {
 s_nawa_python() {
   begin nawa-providers-and-chat
   local m
-  for m in test_providers test_chat test_agent test_think_split test_speckit test_ui test_e2e test_context test_loop test_compaction test_mcp; do
+  for m in test_providers test_chat test_agent test_think_split test_speckit test_ui test_e2e test_context test_loop test_compaction test_mcp test_sync; do
     OUT="$(cd "$HERE/.." && .venv/bin/python -W ignore -m unittest "tests.$m" 2>&1)"; RC=$?
     assert_eq "$m exit" "$RC" 0
     [[ $RC -eq 0 ]] || say "$OUT" | tail -30

@@ -104,8 +104,9 @@ MIGRATIONS_CHAT = {
                       ("account", "TEXT"),           # مرجع الحساب المختار: ‎provider:id‎ (providers/registry.py)
                       ("cli_account", "TEXT")],      # حساب جلسة CLI (الجلسات محفوظة داخل CLAUDE_CONFIG_DIR الحساب)
     "messages": [("meta_json", "TEXT")],
-    "project_memories": [("edited_at", "TEXT")],          # مُعدَّلة يدوياً/تلقائياً ⇒ الاستيراد لا يكتب فوقها
-    "memory_files": [("edited_at", "TEXT")],
+    "project_memories": [("edited_at", "TEXT"),           # مُعدَّلة يدوياً/تلقائياً ⇒ الاستيراد لا يكتب فوقها
+                         ("source", "TEXT NOT NULL DEFAULT 'export'")],
+    "memory_files": [("edited_at", "TEXT"), ("source", "TEXT NOT NULL DEFAULT 'export'")],
 }
 
 SCHEMA_V2 = """
@@ -157,7 +158,16 @@ CREATE INDEX IF NOT EXISTS memory_proposals_conv ON memory_proposals (conversati
 CREATE TABLE IF NOT EXISTS import_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT, finished_at TEXT, source TEXT, manifest_created_at TEXT,
     files_json TEXT, stats_json TEXT, warnings_json TEXT);
+CREATE TABLE IF NOT EXISTS sync_files (
+    path TEXT PRIMARY KEY, source TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, mtime_ns INTEGER NOT NULL DEFAULT 0,
+    read_offset INTEGER NOT NULL DEFAULT 0, conversation_uuid TEXT, sha256 TEXT, lines INTEGER NOT NULL DEFAULT 0, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS sync_files_sha ON sync_files (source, sha256);
+CREATE TABLE IF NOT EXISTS memory_sources (source TEXT PRIMARY KEY, inject INTEGER NOT NULL DEFAULT 1, updated_at TEXT);
 """
+# مرآة Claude (حزمة sync/، المواصفة 003): مصدر كل ذاكرة مستوردة، ومفتاح «تُحقن في الأدوار؟» لكل مصدر في memory_sources.
+# المصدر الفعلي: ما حرّره المالك في اللوحة (edited_at) محلي مهما كان أصله؛ وإلا فمصدر الاستيراد (export · sync).
+MEMORY_SOURCES = ("local", "export", "sync")
+MEMORY_SOURCE_SQL = "CASE WHEN edited_at IS NOT NULL THEN 'local' ELSE COALESCE(source, 'export') END"
 
 # ── نص البحث: تطبيع عربي (التشكيل والتطويل وصور الألف والياء والتاء المربوطة) + أحرف صغيرة ──────────────
 _AR_MARKS = re.compile("[ؐ-ًؚ-ٰٟۖ-ۭـ]")
@@ -516,6 +526,18 @@ class Archive:
                     items = found.get(base) or []
                     cats[cat] = self._import_category(cat, [(base, 0, base, lambda items=items, sub=sub: ((sub, x, {}) for x in items))],
                                                       warnings)
+            self._apply_mappings(mapping, warnings)
+            self._mapping_result(cats, mapping)
+            return self._finish_run(started, source, None, [], cats, warnings)
+
+    def import_records(self, source: str, batches: list, mapping_dir: Optional[Path] = None) -> dict:
+        """سجلات جاهزة من حزمة ‎sync/‎ على خط الاستيراد نفسه (raw_records ثم الجداول المشتقة وسجل التشغيل).
+        batches = ‎[(الفئة، دالة تولّد (sub, rec, extra))]‎. تفاضلي كأي استيراد: المطابق لا يُكتب، والأقدم يُترك."""
+        with self.import_lock():
+            started, warnings, cats = now_iso(), [], {}
+            mapping = self._load_mappings(mapping_dir, warnings)
+            for cat, factory in batches:
+                cats[cat] = self._import_category(cat, [(source, 0, "", None), (source, 0, source, factory)], warnings)
             self._apply_mappings(mapping, warnings)
             self._mapping_result(cats, mapping)
             return self._finish_run(started, source, None, [], cats, warnings)
@@ -1034,8 +1056,8 @@ class Archive:
             if row["content"] != content:
                 add_memory_revision(con, "project", puid, content, "import")
             return
-        con.execute("INSERT OR REPLACE INTO project_memories (project_uuid, content, account_uuid, edited_at) VALUES (?, ?, ?, NULL)",
-                    (puid, content, extra.get("account_uuid")))
+        con.execute("INSERT OR REPLACE INTO project_memories (project_uuid, content, account_uuid, edited_at, source) VALUES (?, ?, ?, NULL, ?)",
+                    (puid, content, extra.get("account_uuid"), extra.get("source") or "export"))
 
     def _write_memory_file(self, con, rec: dict, extra: dict) -> None:
         path = str(rec["path"])
@@ -1045,8 +1067,9 @@ class Archive:
             if row["content"] != as_text(rec.get("content")):
                 add_memory_revision(con, "file", path, as_text(rec.get("content")), "import")
             return
-        con.execute("INSERT OR REPLACE INTO memory_files (path, content, updated_at, account_uuid, project_uuid) VALUES (?, ?, ?, ?, ?)",
-                    (path, as_text(rec.get("content")), rec.get("updated_at"), extra.get("account_uuid"), m.group(1) if m else None))
+        con.execute("INSERT OR REPLACE INTO memory_files (path, content, updated_at, account_uuid, project_uuid, source) VALUES (?, ?, ?, ?, ?, ?)",
+                    (path, as_text(rec.get("content")), rec.get("updated_at"), extra.get("account_uuid"), m.group(1) if m else None,
+                     extra.get("source") or "export"))
 
     def _write_code(self, con, sub: str, r: dict, key: str) -> None:
         g = r.get
@@ -1236,7 +1259,7 @@ class Archive:
     def list_conversations(self, q: str = "", project: str = "", starred: bool = False, limit: int = 200, offset: int = 0,
                            origin: str = "") -> dict:
         where, args = [], []
-        if origin in ("hub", "export"):
+        if origin in ("hub", "export", "code", "sync"):
             where.append("c.origin = ?")
             args.append(origin)
         if project == GENERAL:

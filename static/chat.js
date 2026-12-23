@@ -62,6 +62,7 @@
         '<div id="cnBox"></div>' +
         '<div class="nwRow"><span class="nwK">Memory</span><button id="chCtx" class="nwV nwLink" dir="auto" title="ما يُحقن في بداية المحادثة"></button></div>' +
         '<div class="nwRow"><button id="chExtract" class="chQuiet ms-auto" title="يقترح تحديثاً للذاكرة العامة وذاكرة المشروع من هذه المحادثة">تحديث الذاكرة من المحادثة</button></div>' +
+        '<div id="syBox"></div>' +
         '<div class="nwRow"><span class="nwK">Checkpoints</span><span id="agCpBadge" class="chBadge ms-auto">0</span></div>' +
         '<div id="agCps"></div>' +
       '</section></div></aside>' +
@@ -355,7 +356,7 @@
     const item = c => '<button data-c="' + e(c.uuid) + '" class="chItem' + (cur === c.uuid ? ' on' : '') + '" title="' + e(c.name || '') + '"' + (cur === c.uuid ? ' aria-current="true"' : '') + '>' +
       '<span class="chDot' + (running.has(c.uuid) ? ' busy' : '') + '"' + (running.has(c.uuid) ? ' title="يُولَّد الآن"' : '') + '></span>' +
       '<span class="nm" dir="auto">' + e(c.name || '(بلا عنوان)') + '</span>' +
-      (pend.has(c.uuid) ? '<span class="tg" title="اقتراح ذاكرة بانتظار المراجعة">🧠</span>' : '') + (c.origin === 'hub' ? '' : '<span class="tg">أرشيف</span>') + '</button>' +
+      (pend.has(c.uuid) ? '<span class="tg" title="اقتراح ذاكرة بانتظار المراجعة">🧠</span>' : '') + (c.origin === 'hub' ? '' : '<span class="tg">' + ({ code: 'Code', sync: 'Sync' }[c.origin] || 'أرشيف') + '</span>') + '</button>' +
       (c.snippet ? '<div class="chSnip truncate" dir="auto">' + e(c.snippet) + '</div>' : '');
     el('chList').innerHTML = C.list.length ? Array.from(groups.values()).map(g => {
       const shut = C.shut.has(g.id) && !C.q, all = !!C.q || C.wide.has(g.id) || g.items.length <= GROUP_PAGE + 1;
@@ -544,7 +545,7 @@
   function paintMessages() {
     const c = C.conv, box = el('chMsgs');
     const older = C.shownFrom > 0 ? '<div class="text-center"><button id="chOlder" class="chQuiet">عرض ' + Math.min(PAGE, C.shownFrom) + ' رسالة أقدم (' + C.shownFrom + ' مخفية)</button></div>' : '';
-    const origin = c.origin !== 'hub' ? '<div class="text-xs text-center" style="color:var(--text-3)">محادثة من أرشيف Claude Desktop — أكمِلها من الأسفل؛ تاريخها كله يُمرَّر للنموذج.</div>' : '';
+    const origin = c.origin !== 'hub' ? '<div class="text-xs text-center" style="color:var(--text-3)">' + ({ code: 'جلسة Claude Code محلية (مرآة)', sync: 'محادثة claude.ai أرسلتها إضافة المتصفح' }[c.origin] || 'محادثة من أرشيف Claude Desktop') + ' — أكمِلها من الأسفل؛ تاريخها كله يُمرَّر للنموذج.</div>' : '';
     box.innerHTML = origin + older + c.messages.slice(C.shownFrom).map(msgHtml).join('') +
       (c.messages.length ? '' : '<div class="text-center py-16" style="color:var(--text-3)">لا رسائل بعد.</div>');
     bindMsgs(box); paintActions();
