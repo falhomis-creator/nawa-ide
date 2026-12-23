@@ -323,6 +323,25 @@ class Boundaries(unittest.TestCase):
         for name in ("chat_module.py", "archive_module.py", "project_tools.py"):
             self.assertEqual(ta.imported_names(Path(HUB, name), "sync") | ta.imported_names(Path(HUB, name), "server"), set(), name)
 
+    def test_workspace_is_a_leaf_wired_only_in_the_server(self):
+        """004 G-03 — ‎server → workspace → project_tools‎ فقط؛ ‎agent/‎ لا تستوردها ولا العكس، و ‎@terminal‎ تصل بالحقن في ‎server.py‎."""
+        pkg = sorted(Path(HUB, "workspace").glob("*.py"))
+        self.assertEqual({f.name for f in pkg}, {"__init__.py", "roots.py", "files.py", "search.py", "git.py", "terminal.py", "termtext.py", "guard.py", "routes.py"})
+        for f in pkg:
+            for banned in ("agent", "chat_module", "server", "archive_module", "sync", "mcp_client", "providers", "anthropic"):
+                self.assertEqual(ta.imported_names(f, banned), set(), (f.name, banned))
+        others = sorted(Path(HUB, "agent").glob("*.py")) + sorted(Path(HUB, "providers").glob("*.py")) + sorted(Path(HUB, "sync").glob("*.py")) + \
+            sorted(Path(HUB, "mcp_client").glob("*.py")) + [Path(HUB, n) for n in ("chat_module.py", "archive_module.py", "project_tools.py")]
+        for f in others:
+            self.assertEqual(ta.imported_names(f, "workspace"), set(), f.name)
+        server = Path(HUB, "server.py").read_text(encoding="utf-8")
+        self.assertEqual(server.count("workspace_routes.build_router("), 1)
+        self.assertIn("_chat_router.chat.mentions.terminals = _ws_router.workspace.terminals", server)
+        self.assertIn('elif scope["type"] == "websocket" and workspace_routes.guard.check_origin(scope, PORT):', server)
+        run = Path(HUB, "agent", "speckit_run.py").read_text(encoding="utf-8")
+        self.assertNotIn("subprocess", run)                                # بث التحقق على المنفّذ نفسه: ‎ProjectTools.run_command‎
+        self.assertIn("on_output=job.push", run)
+
     def test_new_suites_are_wired_into_the_gate(self):
         sh = Path(HERE, "run_tests.sh").read_text(encoding="utf-8")
         body = sh[sh.index("s_nawa_python() {"):]

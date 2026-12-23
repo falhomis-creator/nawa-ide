@@ -9,6 +9,7 @@ read_file · list_dir · grep_search · git_readonly — كلها:
   - بسقوف للأسطر والنتائج والمخرجات حتى لا تُستنزف التوكنز،
   - وتُشغَّل العمليات الفرعية (rg و git) بلا صدفة، في مجموعة عمليات مستقلة تُقتل عند الإيقاف أو انقضاء المهلة.
 """
+import codecs
 import difflib
 import fnmatch
 import hashlib
@@ -780,16 +781,25 @@ class ProjectTools:
             return [ps, "-NoProfile", "-NonInteractive", "-Command", script]
         return ["bash", "-lc", command]
 
-    def run_command(self, command: str, timeout: int) -> tuple:
+    def run_command(self, command: str, timeout: int, on_output: Optional[Callable[[str], None]] = None) -> tuple:
+        """on_output(نص): يُنادى بالمخرج أثناء التنفيذ (بث)؛ النتيجة المعادة لا تتغير به."""
         argv = self.command_argv(command)
         t0 = time.time()
         proc = subprocess.Popen(argv, cwd=self.root, env=_cmd_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, shell=False)
         buf = {"head": b"", "tail": b"", "total": 0, "pid": None}
         half = CMD_OUT_MAX // 2
+        decoder = codecs.getincrementaldecoder("utf-8")("replace") if on_output else None
 
         def reader():
             for chunk in iter(lambda: proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096), b""):
+                if decoder is not None:
+                    try:
+                        text = re.sub(r"__HUBPID__\d+\r?\n?", "", decoder.decode(chunk))
+                        if text:
+                            on_output(text)
+                    except Exception:       # noqa: BLE001 — مستمع البث لا يُفشل الأمر
+                        pass
                 buf["total"] += len(chunk)
                 if len(buf["head"]) < half * 2:
                     buf["head"] += chunk

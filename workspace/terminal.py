@@ -12,6 +12,7 @@ import fcntl
 import importlib.util
 import os
 import pty
+import re
 import secrets
 import select
 import signal
@@ -26,6 +27,7 @@ from typing import Callable, Optional
 
 import project_tools as ptools
 
+from . import termtext
 from .roots import Roots, WorkspaceError
 
 MAX_SESSIONS = 8
@@ -38,6 +40,9 @@ WRITE_TIMEOUT = 2.0
 CLOSE_GRACE = 1.5                # بين ‎HUP‎ و ‎KILL‎
 DRAIN = 0.3                      # قراءة ما بقي بعد خروج الصدفة
 SWEEP_EVERY = 30.0
+MENTION_LINES = 200              # آخر أسطر ‎@terminal‎
+SELECTION_MAX = 64 * 1024        # محارف التحديد المودَع
+SID_RE = re.compile(r"[0-9a-f]{16}")
 COLS, ROWS = (2, 500), (1, 300)
 SIGNALS = {"INT": signal.SIGINT, "TERM": signal.SIGTERM, "KILL": signal.SIGKILL, "HUP": signal.SIGHUP}
 INTERACTIVE_KEYS = ("GIT_TERMINAL_PROMPT", "GIT_PAGER", "PAGER", "NO_COLOR", "WSLENV")   # ما يضبطه ‎_cmd_env‎ للأوامر غير التفاعلية
@@ -133,7 +138,7 @@ class Session:
         self.id, self.root, self.title = sid, root, title
         self.cols, self.rows = cols, rows
         self.ring_max = ring_max or RING_MAX
-        self.created = self.last_active = time.time()
+        self.created = self.last_active = self.last_output = time.time()
         self.lock = threading.Lock()             # المخزن والمشتركون والحالة
         self.io = threading.Lock()               # الواصف الرئيس: كتابة وتحكم وإغلاق (فلا يُستعمل رقم واصف أُعيد تدويره)
         self.chunks: deque = deque()
@@ -208,6 +213,7 @@ class Session:
             self.chunks.append(data)
             self.size += len(data)
             self.total += len(data)
+            self.last_output = time.time()
             while self.size > self.ring_max:
                 over = self.size - self.ring_max
                 head = self.chunks[0]
@@ -425,6 +431,52 @@ class Manager:
         with self.lock:
             self.sessions.pop(s.id, None)
         return {"closed": True, "id": s.id}
+
+    # ── ‎@terminal‎: نص الجلسة للوكيل (FR-114) ─────────────────────────────────────────────────────────
+    def select(self, sid, text) -> dict:
+        """الواجهة تودع ما حدّده المالك في الطرفية؛ نص فارغ يمسحه."""
+        s = self.get(sid)
+        if text is not None and (not isinstance(text, str) or len(text) > SELECTION_MAX):
+            raise WorkspaceError(f"text: نص التحديد (حتى {SELECTION_MAX // 1024}KB)", 413 if isinstance(text, str) else 400)
+        s.selection = text or None
+        return {"id": s.id, "selection": s.selection is not None, "chars": len(text or "")}
+
+    def _pick(self, root, need_selection: bool) -> Session:
+        real = os.path.realpath(ptools.local_path(str(root))) if root else None
+        with self.lock:
+            pool = [s for s in self.sessions.values() if (real is None or s.root == real) and (s.selection is not None or not need_selection)]
+        if not pool:
+            raise WorkspaceError("لا تحديد مودَع من الطرفية لهذا المشروع" if need_selection else "لا جلسة طرفية مفتوحة لهذا المشروع", 404)
+        return max(pool, key=lambda s: (s.exit_code is None, max(s.last_active, s.last_output)))        # الحية أولاً ثم الأحدث نشاطاً
+
+    def mention(self, value="", root=None, lines: int = MENTION_LINES) -> dict:
+        """‎@terminal‎ (آخر جلسة نشطة للجذر) · ‎@terminal:<id>‎ · ‎@terminal:sel‎ · ‎@terminal:<id>:sel‎ ⇒ نص نظيف محجوب المفاتيح."""
+        parts = [p for p in str(value or "").strip().lower().split(":") if p]
+        want_sel = bool(parts) and parts[-1] == "sel"
+        sid = ":".join(parts[:-1] if want_sel else parts)
+        if sid and not SID_RE.fullmatch(sid):
+            raise WorkspaceError("‎@terminal‎ تقبل: معرّف جلسة، أو sel، أو <id>:sel (أو بلا قيمة لآخر جلسة)")
+        s = self.get(sid) if sid else self._pick(root, want_sel)
+        if want_sel and s.selection is None:
+            raise WorkspaceError("لا تحديد مودَع من هذه الطرفية", 404)
+        raw = s.selection if want_sel else s.snapshot().decode("utf-8", "replace")
+        rows, cut = termtext.clean(raw, max(1, int(lines or MENTION_LINES)))
+        text, hidden = termtext.redact("\n".join(rows))
+        return {"id": s.id, "title": s.title, "root": s.root, "text": text, "lines": len(rows), "truncated": cut, "selection": want_sel,
+                "alive": s.exit_code is None, "redacted": hidden}
+
+    def suggestions(self, root=None) -> list:
+        """جلسات الجذر (الحية أولاً)، ومعها تحديداتها المودَعة ⇒ ‎[{value, label, hint}]‎."""
+        real = os.path.realpath(ptools.local_path(str(root))) if root else None
+        with self.lock:
+            items = [s for s in self.sessions.values() if real is None or s.root == real]
+        out = []
+        for s in sorted(items, key=lambda s: (s.exit_code is not None, -max(s.last_active, s.last_output))):
+            state = "حية" if s.exit_code is None else "منتهية"
+            out.append({"value": s.id, "label": s.title, "hint": f"{state} · آخر {MENTION_LINES} سطراً"})
+            if s.selection is not None:
+                out.append({"value": s.id + ":sel", "label": s.title + " — التحديد", "hint": f"{len(s.selection):,} محرفاً"})
+        return out
 
     # ── الكنس والإنهاء ──────────────────────────────────────────────────────────────────────────────
     def sweep(self, now: Optional[float] = None) -> dict:

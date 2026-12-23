@@ -23,7 +23,7 @@ for p in (HUB, HERE):
         sys.path.insert(0, p)
 import test_agent as ta  # noqa: E402 — مساعدات Chat (بيئتها المؤقتة تُضبط عند أول استعمال لا عند الاستيراد)
 import project_tools as ptools  # noqa: E402
-from agent import speckit  # noqa: E402
+from agent import speckit, speckit_run  # noqa: E402
 
 FIX = Path(HERE) / "fixtures" / "speckit"
 AR, EN, EDGE = FIX / "ar-sharwa", FIX / "en-standard", FIX / "edge"
@@ -685,6 +685,149 @@ class BridgeBase(ta.ChatBase):
         return {"provider": "cli", "model": "opus"}, None
 
 
+class VerifyStream(BridgeBase):
+    """004 T5 (FR-115، AC-1.9) — بث أمر التحقق وإيقافه: الفحوص نفسها، المخرج أثناء التنفيذ، والنتيجة بشكل المسار المتزامن."""
+
+    def setUp(self):
+        super().setUp()
+        d = self.root / "apps" / "sharwa-front" / "specs" / "050-verify"
+        d.mkdir()
+        (d / "tasks.md").write_text(VERIFY_TASKS, encoding="utf-8")
+        self.b = {"root": str(self.root), "spec": "050-verify", "task": "1"}
+        self.runner = self.router.speckit_runner
+        self.gate = threading.Event()
+        self.addCleanup(self.gate.set)
+
+    def stream(self, job):
+        st, raw = self.e.tc.call(self.app, "GET", f"/api/speckit/verify/{job}/stream")
+        events = []
+        for block in raw.decode("utf-8").split("\n\n"):
+            lines = [ln for ln in block.split("\n") if ln and not ln.startswith(":")]
+            if lines:
+                events.append((lines[0].split(": ", 1)[1], json.loads(lines[1].split(": ", 1)[1])))
+        return st, events
+
+    def test_output_arrives_before_the_command_ends_and_the_result_matches_the_sync_route(self):
+        calls = []
+
+        def fake(tools, command, timeout, on_output=None):
+            calls.append((tools.root, tools.env, command, timeout, on_output is not None))
+            if on_output:
+                on_output("سطر أول\n")
+                self.gate.wait(10)
+                on_output("سطر ثانٍ\n")
+            return f"$ {command}\nسطر أول\nسطر ثانٍ\n[رمز الخروج 0 · 0.2ث]", False, "خروج 0 · 0.2ث"
+        with mock.patch.object(ptools.ProjectTools, "run_command", fake):
+            st, started = self.post("/api/speckit/verify/start", index=0, **self.b)
+            self.assertEqual((st, started["command"], started["task"], started["index"]), (200, "python -m pytest -q tests/unit", "1", 0))
+            job = self.runner.verify_job(started["job"])
+            self.assertEqual(job.wait(0, 5), (["سطر أول\n"], None))                           # المخرج وصل والأمر ما زال يعمل
+            self.assertEqual(self.post("/api/speckit/verify/start", index=0, **self.b)[0], 409)          # تحقق واحد على المشروع
+            self.assertEqual(self.post("/api/speckit/verify", index=0, **self.b)[0], 409)
+            self.gate.set()
+            st, events = self.stream(started["job"])
+            self.assertEqual((st, [k for k, _ in events], [e["text"] for k, e in events if k == "output"]),
+                             (200, ["output", "output", "done"], ["سطر أول\n", "سطر ثانٍ\n"]))
+            done = events[-1][1]
+            st, sync = self.post("/api/speckit/verify", index=0, **self.b)                       # المسار القائم على الأمر نفسه
+            self.assertEqual(st, 200)
+            self.assertEqual({k: v for k, v in done.items() if k != "duration_ms"}, {k: v for k, v in sync.items() if k != "duration_ms"})
+            self.assertEqual(set(done), {"command", "ok", "exit_code", "output", "info", "duration_ms", "clipped", "task", "index"})
+            self.assertEqual(calls, [(os.path.realpath(self.root), "wsl", "python -m pytest -q tests/unit", 1800, True),
+                                     (os.path.realpath(self.root), "wsl", "python -m pytest -q tests/unit", 1800, False)])
+            self.assertEqual(self.runner.verifying, set())
+            self.assertEqual(self.stream(started["job"])[1], events)                             # إعادة الاتصال بعد الانتهاء: المخرج كله ثم النتيجة
+            self.assertEqual(self.post(f"/api/speckit/verify/{started['job']}/stop")[1], {"job": started["job"], "stopping": False})
+
+    def test_stop_kills_the_command_and_reports_stopped(self):
+        seen = []
+
+        def fake(tools, command, timeout, on_output=None):
+            on_output("يعمل…\n")
+            for _ in range(400):
+                if tools.cancel():                       # ما يفعله ‎run_command‎ الحقيقي: يقتل مجموعة العمليات ثم يرمي
+                    seen.append("killed")
+                    raise ptools.ToolError("أُوقف التنفيذ (قُتلت مجموعة العمليات)")
+                time.sleep(0.02)
+            return "$ x\n[رمز الخروج 0 · 8ث]", False, "خروج 0 · 8ث"
+        with mock.patch.object(ptools.ProjectTools, "run_command", fake):
+            job = self.post("/api/speckit/verify/start", index=0, **self.b)[1]["job"]
+            self.assertEqual(self.runner.verify_job(job).wait(0, 5)[0], ["يعمل…\n"])
+            self.assertEqual(self.post(f"/api/speckit/verify/{job}/stop"), (200, {"job": job, "stopping": True}))
+            st, events = self.stream(job)
+        done = events[-1][1]
+        self.assertEqual((events[-1][0], done["ok"], done["stopped"], done["exit_code"], done["info"], seen), ("done", False, True, None, "أُوقف أمر التحقق", ["killed"]))
+        self.assertIn("يعمل…", done["output"])
+        self.assertEqual(self.runner.verifying, set())                                           # المشروع تحرّر لتحقق تالٍ
+
+    def test_start_applies_every_check_of_the_sync_route_and_failures_become_results(self):
+        ran = []
+
+        def fake(tools, command, timeout, on_output=None):
+            ran.append(command)
+            raise ptools.ToolError("تعذّر الإقلاع")
+        with mock.patch.object(ptools.ProjectTools, "run_command", fake):
+            st, r = self.post("/api/speckit/verify/start", index=1, **self.b)                    # مصعَّد بلا تأكيد
+            self.assertEqual((st, r["detail"]["needs_confirm"]), (409, True))
+            self.assertEqual(self.post("/api/speckit/verify/start", index=2, confirm=True, **self.b)[0], 403)        # محظور
+            for extra, status in (({"index": 3}, 404), ({"index": "x"}, 400), ({"index": 0, "command": "echo من العميل"}, 409), ({"index": 0, "task": "9"}, 404),
+                                  ({"index": 0, "root": str(self.dir)}, 404), ({"index": 0, "env": "windows"}, 409)):
+                self.assertEqual(self.post("/api/speckit/verify/start", **{**self.b, **extra})[0], status, extra)
+            self.running.add(os.path.realpath(self.root))                                        # حلقة handoff
+            self.assertEqual(self.post("/api/speckit/verify/start", index=0, **self.b)[0], 409)
+            self.running.clear()
+            self.assertEqual((ran, self.runner.jobs, self.runner.verifying), ([], {}, set()))    # لا شيء نُفّذ ولا مهمة سُجّلت
+            job = self.post("/api/speckit/verify/start", index=0, **self.b)[1]["job"]
+            st, events = self.stream(job)
+        done = events[-1][1]
+        self.assertEqual((done["ok"], "تعذّر الإقلاع" in done["error"], "stopped" in done, ran), (False, True, False, ["python -m pytest -q tests/unit"]))
+        for path in ("/api/speckit/verify/nope/stop",):
+            self.assertEqual(self.post(path)[0], 404)
+        self.assertEqual(self.e.tc.call(self.app, "GET", "/api/speckit/verify/nope/stream")[0], 404)
+
+    def test_the_job_registry_and_the_stream_are_bounded(self):
+        with mock.patch.object(ptools.ProjectTools, "run_command", lambda tools, command, timeout, on_output=None: (f"$ {command}\n[رمز الخروج 0 · 0ث]", False, "خروج 0 · 0ث")):
+            ids = []
+            for _ in range(speckit_run.JOBS_KEEP + 5):
+                ids.append(self.post("/api/speckit/verify/start", index=0, **self.b)[1]["job"])
+                self.assertIsNotNone(self.runner.verify_job(ids[-1]).wait(0, 5)[1])
+                for _ in range(200):
+                    if not self.runner.verifying:
+                        break
+                    time.sleep(0.005)
+        self.assertEqual((len(self.runner.jobs), ids[-1] in self.runner.jobs, ids[0] in self.runner.jobs), (speckit_run.JOBS_KEEP, True, False))
+        job = speckit_run.VerifyJob("c", "1", 0)
+        with mock.patch.object(speckit_run, "JOB_STREAM_MAX", 10):
+            job.push("12345678")
+            job.push("abcdefgh")
+            job.push("لن يُضاف")
+        self.assertEqual((job.capped, len(job.chunks), job.text().startswith("12345678ab\n…[توقف بث المخرج")), (True, 2, True))
+
+
+class RunCommandStream(unittest.TestCase):
+    """004 T5 — المعامل ‎on_output‎ في ‎ProjectTools.run_command‎ على المنفّذ الحقيقي (لا مسجِّل هنا)."""
+
+    def test_run_command_streams_real_output_and_returns_the_same_result(self):
+        """‎on_output‎ إضافة بحتة: عملية Python حقيقية (بلا صدفة)، والمخرج يُفكّ تزايدياً ولو قُسم محرف بين مقطعين."""
+        root = tempfile.mkdtemp(prefix="run-stream-")
+        self.addCleanup(shutil.rmtree, root, True)
+        tools = ptools.ProjectTools(root)
+        code = ("import sys, time\n"
+                "b = 'مرحبا\\n'.encode()\n"
+                "sys.stdout.buffer.write(b[:3]); sys.stdout.flush(); time.sleep(0.15)\n"            # محرف عربي مقسوم
+                "sys.stdout.buffer.write(b[3:] + b'second\\n'); sys.stdout.flush()\n")
+        got = []
+        with mock.patch.object(tools, "command_argv", return_value=[sys.executable, "-u", "-c", code]):
+            out, err, info = tools.run_command("py", 30, on_output=got.append)
+            plain = tools.run_command("py", 30)
+            boom = tools.run_command("py", 30, on_output=lambda text: 1 / 0)                      # مستمع يفشل لا يُفشل الأمر
+        self.assertEqual(("".join(got), err, "\ufffd" in "".join(got)), ("مرحبا\nsecond\n", False, False))
+        self.assertGreaterEqual(len(got), 2)
+        for res in (plain, boom):
+            self.assertEqual((res[1], res[0].split("\n")[2:4]), (False, ["مرحبا", "second"]))
+        self.assertEqual(out.split("\n")[:4], plain[0].split("\n")[:4])
+
+
 class Bridge(BridgeBase):
     """T050…T057 — جسر التنفيذ: السياق، التشغيل، التعليم، التحقق."""
 
@@ -1095,7 +1238,7 @@ class Bridge(BridgeBase):
         for f in sorted(Path(HUB, "agent").glob("*.py")):
             self.assertEqual(ta.imported_names(f, "chat_module") | ta.imported_names(f, "server") | ta.imported_names(f, "archive_module"), set(), f.name)
         self.assertLessEqual(len(Path(HUB, "chat_module.py").read_text(encoding="utf-8").splitlines()), 2650)
-        self.assertLessEqual(len(Path(HUB, "server.py").read_text(encoding="utf-8").splitlines()), 1952 + 15)
+        self.assertLessEqual(len(Path(HUB, "server.py").read_text(encoding="utf-8").splitlines()), 1962 + 30)      # السقف نفسه في test_e2e (004: تركيب workspace/)
         run = Path(HUB, "agent", "speckit_run.py").read_text(encoding="utf-8")
         self.assertNotIn("subprocess", run)                                        # التنفيذ عبر ProjectTools.run_command وحده
 

@@ -150,14 +150,14 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_e2e tests.test_agent`
 - `bash tests/run_tests.sh`
 
-- [ ] T040 `Manager.mention`: تنظيف ANSI ومعالجة `\r` والحجب التقريبي وآخر الأسطر، وإيداع التحديد
-- [ ] T041 `agent/mentions.py`: النوع `terminal` (التحليل، الحل بمصدر محقون، الاقتراحات)
-- [ ] T042 حقن مصدر الطرفية في `server.py`، واختبار `@terminal` على المزوّدين الأربعة
-- [ ] T043 `ProjectTools.run_command`: المعامل `on_output` بمفكّك تزايدي (إضافة بحتة)
-- [ ] T044 `agent/speckit_run.py`: `_verify_prepare` وسجل المهام و `verify_start` / `verify_stop`
-- [ ] T045 المسارات `start` / `stream` / `stop` في `agent/routes.py`
-- [ ] T046 اختبارات البث والإيقاف وتطابق النتيجة، وفحص اتجاه الاعتماد والحدود في `test_e2e.py`
-- [ ] T047 بوابة الجولة 1 الكاملة وتحديث `CLAUDE.md`
+- [x] T040 `Manager.mention`: تنظيف ANSI ومعالجة `\r` والحجب التقريبي وآخر الأسطر، وإيداع التحديد
+- [x] T041 `agent/mentions.py`: النوع `terminal` (التحليل، الحل بمصدر محقون، الاقتراحات)
+- [x] T042 حقن مصدر الطرفية في `server.py`، واختبار `@terminal` على المزوّدين الأربعة
+- [x] T043 `ProjectTools.run_command`: المعامل `on_output` بمفكّك تزايدي (إضافة بحتة)
+- [x] T044 `agent/speckit_run.py`: `_verify_prepare` وسجل المهام و `verify_start` / `verify_stop`
+- [x] T045 المسارات `start` / `stream` / `stop` في `agent/routes.py`
+- [x] T046 اختبارات البث والإيقاف وتطابق النتيجة، وفحص اتجاه الاعتماد والحدود في `test_e2e.py`
+- [x] T047 بوابة الجولة 1 الكاملة وتحديث `CLAUDE.md`
 
 ---
 

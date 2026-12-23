@@ -162,6 +162,11 @@ def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str
         b = await body_of(request)
         return await run(ws.terminals.signal, sid, b.get("name"))
 
+    @router.post("/api/workspace/terminals/{sid}/selection")
+    async def term_selection(sid: str, request: Request):
+        b = await body_of(request)                       # ما حدّده المالك في الطرفية، ليُشار إليه بـ ‎@terminal:sel‎
+        return await run(ws.terminals.select, sid, b.get("text"))
+
     @router.post("/api/workspace/terminals/{sid}/ticket")
     async def term_ticket(sid: str):
         s = await run(ws.terminals.get, sid)

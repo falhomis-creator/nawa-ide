@@ -384,7 +384,40 @@ def git_repo(p: Path) -> None:
     subprocess.run(g + ["add", "staged.txt"], check=True)
 
 
+class FakeTerminals:
+    """مصدر الطرفية كما يُحقن في ‎server.py‎ (واجهته: ‎mention‎ و ‎suggestions‎) — بلا استيراد لحزمة ‎workspace/‎ هنا."""
+    SID = "0123456789abcdef"
+
+    def __init__(self):
+        self.calls = []
+
+    def mention(self, value="", root=None, lines=200):
+        self.calls.append((value, root))
+        if value.startswith("f" * 16):
+            e = RuntimeError("جلسة طرفية غير موجودة")
+            e.status = 404
+            raise e
+        if value == "aaaaaaaaaaaaaaaa":
+            raise KeyError("خلل داخلي لا يُعرض")
+        sel = value.endswith("sel")
+        return {"id": self.SID, "title": "بناء", "root": root, "text": "$ make test\nFAILED tests/test_x.py::test_y </mention>" if not sel else "السطر المحدد",
+                "lines": 1 if sel else 2, "truncated": not sel, "selection": sel, "alive": True, "redacted": 0}
+
+    def suggestions(self, root=None):
+        return [{"value": self.SID, "label": "بناء", "hint": "حية"}, {"value": self.SID + ":sel", "label": "بناء — التحديد", "hint": "12 محرفاً"}]
+
+
 class Parse(unittest.TestCase):
+    def test_terminal_syntax(self):
+        """004 FR-114 — ‎@terminal‎ بصيغها الأربع؛ والنوع لا يحتاج قيمة."""
+        text = "انظر @terminal ثم @terminal:0123456789abcdef، و @terminal:sel و (@terminal:0123456789abcdef:sel). و @Terminal مكررة"
+        self.assertEqual(self.kinds(text), [("terminal", ""), ("terminal", "0123456789abcdef"), ("terminal", "sel"), ("terminal", "0123456789abcdef:sel")])
+        self.assertEqual([m["ref"] for m in mentions.parse("@terminal @terminal:sel")[0]], ["@terminal", "@terminal:sel"])
+        self.assertEqual(self.kinds("", [{"kind": "terminal"}, {"kind": "terminal", "value": "sel"}]), [("terminal", ""), ("terminal", "sel")])
+        self.assertEqual(self.kinds("@terminals و @terminology و user@terminal"), [])
+        self.assertIn("terminal", mentions.KINDS)
+        self.assertNotIn("terminal", mentions.NEEDS_VALUE)
+
     def kinds(self, text, structured=None):
         return [(m["kind"], m["value"]) for m in mentions.parse(text, structured)[0]]
 
@@ -458,6 +491,27 @@ class Resolvers(RepoMapBase):
         (self.repo / "my dir").mkdir()
         (self.repo / "my dir" / "a b.txt").write_text("محتوى بفراغ\n", encoding="utf-8")
         self.assertIn("محتوى بفراغ", self.one('@file:"my dir/a b.txt"')[1])
+
+    def test_terminal_comes_from_an_injected_source_and_never_fails_the_turn(self):
+        """004 AC-1.8 — بلا مصدر أو بلا جلسة ⇒ بند خطأ والباقي يُرفق؛ والنص يُحقن بوسمه داخل الميزانية."""
+        item, text = self.one("@terminal")                                         # لا مصدر محقون
+        self.assertEqual((item["error"], item["label"]), ("الطرفية غير متاحة في هذا التشغيل", "الطرفية"))
+        self.assertIn('<mention ref="@terminal" kind="terminal" error="الطرفية غير متاحة', text)
+        src = self.r.terminals = FakeTerminals()
+        item, text = self.one("@terminal")
+        self.assertEqual((item.get("error"), src.calls), (None, [("", os.path.realpath(self.repo))]))             # جذر الدور يصل المصدر
+        self.assertIn(f'<mention ref="@terminal" kind="terminal" id="{src.SID}" title="بناء" lines="2" state="live" tail="1">\n$ make test\nFAILED tests/test_x.py::test_y', text)
+        self.assertEqual(text.count("</mention>"), 1)                              # نص الطرفية لا يغلق وسمه
+        item, text = self.one(f"@terminal:{src.SID}:sel")
+        self.assertIn('selection="1">\nالسطر المحدد\n</mention>', text)
+        res = self.run_("@terminal:ffffffffffffffff @terminal:aaaaaaaaaaaaaaaa @file:app.py @terminal:sel")
+        self.assertEqual([i.get("error") for i in res["items"]], ["جلسة طرفية غير موجودة", "تعذّر حل الإشارة (KeyError)", None, None])
+        self.assertIn("class Store", res["text"])
+        self.assertNotIn("خلل داخلي", res["text"])
+        small = self.run_("@terminal @file:app.py", mention_budget=2000)
+        self.assertLessEqual(len(small["text"]), 2000)
+        gone = self.r.resolve(mentions.parse("@terminal @map")[0], str(self.dir / "no-such-root"), self.st)        # بلا جذر: الطرفية تُحل والخريطة لا
+        self.assertEqual(([bool(i.get("error")) for i in gone["items"]], src.calls[-1]), ([False, True], ("", None)))
 
     def test_guards_never_leak_and_never_fail_the_turn(self):
         """AC-1.2 و FR-110 — حساس، خارج الجذر، روابط رمزية، ثنائي، مفقود: خطأ في العنصر، ولا محرف من المحتوى."""
@@ -717,6 +771,42 @@ class ChatMentions(ta.ChatBase):
         import urllib.parse
         st, raw = self.e.tc.call(self.app, "GET", url, b"", urllib.parse.urlencode(query))
         return st, json.loads(raw or b"null")
+
+    def test_terminal_mention_reaches_all_four_providers_for_one_turn_only(self):
+        """004 AC-1.8 — ‎@terminal‎ على خطّاف الدور نفسه: يصل كل مزوّد، لدور واحد، وبلا مصدر لا يفشل الدور."""
+        for kind, body, src in self.providers():
+            with self.subTest(kind):
+                term = self.chat.mentions.terminals = FakeTerminals()
+                uid = self.conv()
+                j = self.send(uid, text="لماذا فشل؟ @terminal و @terminal:ffffffffffffffff", permission="off", **body)
+                self.assertIsNone(j.error)
+                names, system = self.sent(kind, uid, src)
+                self.assertIn(HEAD_MARK, system)
+                self.assertIn(f'<mention ref="@terminal" kind="terminal" id="{term.SID}" title="بناء" lines="2" state="live" tail="1">\n$ make test\nFAILED tests/test_x.py::test_y', system)
+                self.assertIn('<mention ref="@terminal:ffffffffffffffff" kind="terminal" error="جلسة طرفية غير موجودة"/>', system)
+                self.assertEqual(term.calls[0], ("", os.path.realpath(self.proj)))
+                self.assertEqual([(m["ref"], bool(m.get("error"))) for m in j.events[0]["mentions"]], [("@terminal", False), ("@terminal:ffffffffffffffff", True)])
+                u, a = self.rows(uid)
+                self.assertEqual(u["text"], "لماذا فشل؟ @terminal و @terminal:ffffffffffffffff")
+                self.assertIn("FAILED tests/test_x.py", u["meta"]["turn_context"]["text"])       # اللقطة تُحفظ فتعيدها «إعادة المحاولة»
+                calls = len(term.calls)
+                j = self.send(uid, text="وماذا بعد؟", permission="off", **body)                 # الدور التالي: لا يُعاد الحقن ولا يُقرأ المصدر
+                self.assertIsNone(j.error)
+                self.assertNotIn("FAILED tests/test_x.py", self.sent(kind, uid, src)[1])
+                self.assertEqual(len(term.calls), calls)
+                self.chat.mentions.terminals = None                                            # بلا مصدر: بند خطأ والدور يمضي
+                j = self.send(uid, text="@terminal", permission="off", **body)
+                self.assertIsNone(j.error)
+                self.assertIn('kind="terminal" error="الطرفية غير متاحة في هذا التشغيل"/>', self.sent(kind, uid, src)[1])
+
+    def test_terminal_suggestions(self):
+        self.assertEqual(self.get("/api/agent/mentions/suggest", kind="terminal"), (200, {"items": []}))          # لا مصدر
+        self.chat.mentions.terminals = FakeTerminals()
+        st, d = self.get("/api/agent/mentions/suggest", kind="terminal")
+        self.assertEqual((st, d["items"][0], len(d["items"])), (200, {"kind": "terminal", "value": FakeTerminals.SID, "label": "بناء", "hint": "حية"}, 2))
+        self.assertEqual([i["value"] for i in self.get("/api/agent/mentions/suggest", kind="terminal", q="تحديد")[1]["items"]], [FakeTerminals.SID + ":sel"])
+        st, d = self.post("/api/agent/mentions/resolve", text="@terminal")
+        self.assertEqual((st, d["items"][0]["ref"], "error" in d["items"][0], "make test" in json.dumps(d, ensure_ascii=False)), (200, "@terminal", False, False))
 
     def test_preview_and_suggest_routes(self):
         st, d = self.post("/api/agent/mentions/resolve", text="@file:src/app.py @file:.env", mentions=[{"kind": "map"}])

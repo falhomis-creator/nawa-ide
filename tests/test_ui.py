@@ -175,7 +175,8 @@ class Shell(unittest.TestCase):
                        "body.mentions = S.chips.map(c => ({ kind: c.kind, value: c.value }))", "ev.stopImmediatePropagation()",
                        "B.el('chFile').click()", "role=\"listbox\"", "role=\"option\"", "inset-inline-start", "var(--r-card)"):
             self.assertIn(needle, ctx, needle)
-        self.assertEqual(re.findall(r"\{ kind: '(\w+)', label:", ctx), ["file", "folder", "git", "archive", "spec", "map"])       # أنواع الخادم نفسها
+        from agent import mentions
+        self.assertEqual(re.findall(r"\{ kind: '(\w+)', label:", ctx), list(mentions.KINDS))       # أنواع الخادم نفسها (004: ومعها ‎terminal‎)
         self.assertIn("if (S.chips.length) body.mentions", ctx)                              # بلا شرائح لا يُضاف الحقل
         self.assertNotIn("localStorage", ctx)                                                # لا يحفظ شيئاً: الحل والحفظ على الخادم
         chat = self.chat

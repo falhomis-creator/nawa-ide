@@ -19,6 +19,7 @@
     { kind: 'archive', label: 'الأرشيف', hint: 'محادثة سابقة، أو بحث في الأرشيف والذاكرة', needs: true },
     { kind: 'spec', label: 'مواصفة', hint: 'مواصفة Spec-Kit أو مهمة منها ‎#رقم‎', needs: true },
     { kind: 'map', label: 'خريطة المستودع', hint: 'ملفات المشروع ورموزها ضمن ميزانية', needs: false },
+    { kind: 'terminal', label: 'الطرفية', hint: 'آخر مخرج طرفية المشروع، أو ما حدّدته منها', needs: false },
   ];
   const UPLOAD = { upload: true, label: 'رفع ملف…', hint: 'نص أو كود أو PDF أو صورة من جهازك' };
   const e = v => B.e(v == null ? '' : v);
@@ -134,7 +135,7 @@
   }
   function schedule(ms) { clearTimeout(S.timer); S.timer = setTimeout(preview, ms == null ? 350 : ms); }
   // بصمة ما يغيّر نتيجة الحل: الإشارات المكتوبة والشرائح والجذر — لا بقية النص. كتابة كلام عادي لا تعيد الحل
-  const REF_RX = /(^|[^\w@\/.\\:-])@(file|folder|git|archive|spec|map)\b(?::(?:"[^"\n]*"|[^\s"<>]+))?/gi;
+  const REF_RX = /(^|[^\w@\/.\\:-])@(file|folder|git|archive|spec|map|terminal)\b(?::(?:"[^"\n]*"|[^\s"<>]+))?/gi;
   function signature(text, chips, rootDir) {
     const typed = (String(text || '').match(REF_RX) || []).map(m => m.slice(m.indexOf('@')));
     return typed.length || (chips || []).length ? JSON.stringify([rootDir || '', typed, (chips || []).map(c => [c.kind, c.value])]) : '';
@@ -337,7 +338,7 @@
     inp.addEventListener('keyup', ev => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) onText(); });
     inp.addEventListener('keydown', ev => { if (S.src === 'text') keys(ev); }, true);       // capture: قبل Enter الإرسال في chat.js
     // زر ‎+‎: «رفع ملف…» (السلوك القائم) ثم أنواع الإشارات. اللصق والسحب والإفلات في chat.js كما هي
-    plus.title = 'إرفاق ملف، أو إشارة إلى ملف / مجلد / Git / الأرشيف / مواصفة / خريطة المستودع';
+    plus.title = 'إرفاق ملف، أو إشارة إلى ملف / مجلد / Git / الأرشيف / مواصفة / خريطة المستودع / الطرفية';
     plus.setAttribute('aria-haspopup', 'listbox');
     plus.onclick = () => (S.open && S.src === 'chip' ? close() : show('chip', 'plus', [UPLOAD].concat(KINDS)));
     plus.addEventListener('keydown', ev => { if (S.src === 'chip') keys(ev); });

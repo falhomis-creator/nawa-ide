@@ -502,11 +502,9 @@ class LocalGuard:
             if problem:
                 await JSONResponse({"detail": problem}, status_code=403)(scope, receive, send)
                 return
-        elif scope["type"] == "websocket":                   # ترقية WebSocket (طرفية 004): Host محلي و Origin حاضر ومطابق، والتذكرة في مسارها
-            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-            if headers.get("host", "").lower() not in self.hosts or (headers.get("origin") or "").lower() not in self.origins:
-                await send({"type": "websocket.close", "code": 1008})
-                return
+        elif scope["type"] == "websocket" and workspace_routes.guard.check_origin(scope, PORT):
+            await send({"type": "websocket.close", "code": 1008})    # ترقية WebSocket (طرفية 004): Host محلي و Origin حاضر ومطابق؛ والتذكرة في مسارها
+            return
         await self.app(scope, receive, send)
 
 
@@ -532,6 +530,7 @@ app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=la
 _ws_router = workspace_routes.build_router(lambda: [{"root": p.get("path"), "label": p.get("name") or p.get("id"), "source": "project"} for p in load_projects()]
                                            + [{"root": f, "source": "folder"} for f in _chat_router.chat.folders()], loop_running=_loop_on, port=PORT)
 app.include_router(_ws_router)
+_chat_router.chat.mentions.terminals = _ws_router.workspace.terminals      # ‎@terminal‎: المصدر يُحقن هنا؛ agent/ لا تستورد workspace/
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 app.include_router(mcp_routes.build_router(_chat_router.chat.mcp.store, _chat_router.chat.mcp.registry))
 app.include_router(sync_routes.build_router(_archive_router.archive, DATA_DIR, GLOBAL_MEMORY, poll=not os.environ.get("CLAUDE_HUB_DATA"), port=PORT,

@@ -7,6 +7,7 @@
   • النتيجة: النموذج يقترح البنود المنجزة في سطر ‎SPECKIT-RESULT‎ ولا يعلّمها؛ المالك يؤكد التعليم (mark).
   • التعليم (mark): يغيّر بايت العلامة وحده في سطر البند (نهايات الأسطر وكل ما عداها كما هي)، بـ ‎expect_sha‎ ونقطة يدوية قبله.
   • التحقق (verify): الأمر من الملف المحلَّل فقط، يمر على ‎classify_command‎، ويُنفَّذ بمهلة عبر ‎ProjectTools.run_command‎.
+    وبالفحوص نفسها يعمل بثّه (verify_start): المخرج يصل أثناء التنفيذ، والإيقاف يقتل مجموعة العمليات (المواصفة 004).
 
 لا شيء هنا يقرأ أو يكتب ‎HANDOFF.md‎ أو ‎.claude/‎ أو أقفال handoff؛ وأثناء حلقة handoff جارية على الجذر: التشغيل والتعليم
 والتحقق ⇒ 409.
@@ -27,6 +28,8 @@ from .speckit import SpecKitError
 RESULT_RE = re.compile(r"^\W*SPECKIT-RESULT\s*:(.*)$", re.I | re.M)
 VERIFY_VALUES = ("pass", "fail", "skipped")
 VERIFY_TIMEOUT_S = 1800         # أوامر التحقق أطقم اختبار كاملة؛ مهلتها أطول من مهلة أوامر الدور
+JOBS_KEEP = 20                  # مهام بث التحقق المحفوظة
+JOB_STREAM_MAX = 2_000_000      # محارف المخرج المبثوث لمهمة واحدة
 BUDGET_DEFAULT = 24000
 SHARES = (("task", 0.5), ("guards", 0.2), ("plan", 0.2), ("summary", 0.1))        # بالأولوية: قسم المهمة أولاً
 GUARD_NAMES = ("الحراس", "Guards", "Guardrails", "القيود", "Constraints")
@@ -160,6 +163,7 @@ class Runner:
         self.kit, self.chat = kit, chat
         self.lock = threading.Lock()            # التعليم: قراءة ثم فحص البصمة ثم كتابة
         self.verifying: set = set()
+        self.jobs: dict = {}                    # مهام بث التحقق (آخر ‎JOBS_KEEP‎)
 
     def _open(self, body: dict, write: bool = False) -> tuple:
         """⇒ (الجذر، مسار المواصفة، مسار tasks.md، بايتاته، التحليل). write: عملية تغيّر شيئاً ⇒ 409 أثناء حلقة handoff."""
@@ -297,7 +301,8 @@ class Runner:
             return {"progress": after["progress"], "next": after["next"], "sha": speckit.sha_of(new), "checkpoint_id": cp["id"], "changed": changed}
 
     # ── التحقق ──────────────────────────────────────────────────────────────────────────────────────
-    def verify(self, body: dict) -> dict:
+    def _verify_prepare(self, body: dict) -> tuple:
+        """فحوص أمر التحقق كلها قبل أي تنفيذ ⇒ (الجذر، المهمة، رقم الأمر، الأمر، الأدوات). مشتركة بين المسار المتزامن والبث."""
         r, d, path, data, parsed = self._open(body, write=True)
         task = speckit.find_task(parsed, body.get("task"))
         try:
@@ -322,17 +327,116 @@ class Runner:
             tools = ptools.ProjectTools(r["real"], env=env)
             if env == "windows" and not tools.win_root():
                 raise SpecKitError("بيئة Windows تتطلب مجلد مشروع على قرص ويندوز", 409)
-            with self.lock:
-                if r["real"] in self.verifying:
-                    raise SpecKitError("أمر تحقق آخر يعمل على هذا المشروع الآن", 409)
-                self.verifying.add(r["real"])
-            t0 = time.time()
-            try:
-                out, err, info = tools.run_command(cmd, VERIFY_TIMEOUT_S)
-            finally:
-                self.verifying.discard(r["real"])
         except (ptools.ToolError, OSError) as e:
             raise SpecKitError(f"تعذّر تشغيل أمر التحقق ({getattr(e, 'strerror', None) or e})", 409)
+        return r, task, index, cmd, tools
+
+    def _verify_claim(self, real: str) -> None:
+        with self.lock:
+            if real in self.verifying:
+                raise SpecKitError("أمر تحقق آخر يعمل على هذا المشروع الآن", 409)
+            self.verifying.add(real)
+
+    @staticmethod
+    def _verify_result(cmd: str, out: str, err, info, t0: float, task: dict, index: int) -> dict:
         code = re.search(r"خروج (-?[0-9]+)", str(info))
         return {"command": cmd, "ok": not err, "exit_code": int(code.group(1)) if code else None, "output": out, "info": info,
                 "duration_ms": int((time.time() - t0) * 1000), "clipped": "قُصّ المخرج" in out, "task": task["key"], "index": index}
+
+    def verify(self, body: dict) -> dict:
+        r, task, index, cmd, tools = self._verify_prepare(body)
+        self._verify_claim(r["real"])
+        t0 = time.time()
+        try:
+            out, err, info = tools.run_command(cmd, VERIFY_TIMEOUT_S)
+        except (ptools.ToolError, OSError) as e:
+            raise SpecKitError(f"تعذّر تشغيل أمر التحقق ({getattr(e, 'strerror', None) or e})", 409)
+        finally:
+            self.verifying.discard(r["real"])
+        return self._verify_result(cmd, out, err, info, t0, task, index)
+
+    # ── بث التحقق وإيقافه (المواصفة 004، FR-115): الأمر نفسه والفحوص نفسها، والمخرج يصل أثناء التنفيذ ────────────────
+    def verify_start(self, body: dict) -> dict:
+        r, task, index, cmd, tools = self._verify_prepare(body)
+        self._verify_claim(r["real"])
+        job = VerifyJob(cmd, task["key"], index)
+        tools.cancel = job.stop.is_set                   # الإيقاف عبر ‎cancel‎ القائم: يقتل مجموعة العمليات
+        with self.lock:
+            done = [k for k, j in self.jobs.items() if j.result is not None]
+            for k in done[:max(0, len(self.jobs) - JOBS_KEEP + 1)]:      # يُحتفظ بآخر المهام المنتهية فقط
+                del self.jobs[k]
+            self.jobs[job.id] = job
+        threading.Thread(target=self._verify_job, args=(job, r["real"], tools, task), daemon=True, name=f"nawa-verify-{job.id}").start()
+        return {"job": job.id, "command": cmd, "task": task["key"], "index": index}
+
+    def _verify_job(self, job: "VerifyJob", real: str, tools, task: dict) -> None:
+        t0 = time.time()
+        try:
+            out, err, info = tools.run_command(job.command, VERIFY_TIMEOUT_S, on_output=job.push)
+            result = self._verify_result(job.command, out, err, info, t0, task, job.index)
+        except (ptools.ToolError, OSError) as e:
+            stopped = job.stop.is_set()
+            why = "أُوقف أمر التحقق" if stopped else f"تعذّر تشغيل أمر التحقق ({getattr(e, 'strerror', None) or e})"
+            result = {"command": job.command, "ok": False, "exit_code": None, "output": f"$ {job.command}\n{job.text().rstrip()}\n[{why}]", "info": why,
+                      "duration_ms": int((time.time() - t0) * 1000), "clipped": job.capped, "task": task["key"], "index": job.index,
+                      **({"stopped": True} if stopped else {"error": why})}
+        except Exception as e:          # noqa: BLE001 — خيط خلفي: أي خلل يصير نتيجة فلا يبقى البث معلقاً
+            why = f"تعذّر تشغيل أمر التحقق ({type(e).__name__})"
+            result = {"command": job.command, "ok": False, "exit_code": None, "output": why, "info": why, "duration_ms": int((time.time() - t0) * 1000),
+                      "clipped": False, "task": task["key"], "index": job.index, "error": why}
+        finally:
+            self.verifying.discard(real)
+        job.finish(result)
+
+    def verify_job(self, job_id) -> "VerifyJob":
+        job = self.jobs.get(str(job_id or ""))
+        if job is None:
+            raise SpecKitError("مهمة تحقق غير موجودة", 404)
+        return job
+
+    def verify_stop(self, job_id) -> dict:
+        job = self.verify_job(job_id)
+        running = job.result is None
+        job.stop.set()
+        return {"job": job.id, "stopping": running}
+
+
+class VerifyJob:
+    """تشغيل واحد لأمر تحقق: مخرجه أثناء التنفيذ (بسقف)، إشارة الإيقاف، ثم النتيجة بشكل المسار المتزامن."""
+
+    def __init__(self, command: str, task: str, index: int):
+        self.id = os.urandom(8).hex()
+        self.command, self.task, self.index = command, task, index
+        self.created = time.time()
+        self.stop = threading.Event()
+        self.cond = threading.Condition()
+        self.chunks: list = []
+        self.chars = 0
+        self.capped = False
+        self.result: Optional[dict] = None
+
+    def push(self, text: str) -> None:
+        with self.cond:
+            if self.capped:
+                return
+            room = JOB_STREAM_MAX - self.chars
+            if len(text) > room:
+                text, self.capped = text[:room] + "\n…[توقف بث المخرج عند حدّه؛ النتيجة النهائية تحمل المخرج المقصوص]\n", True
+            self.chunks.append(text)
+            self.chars += len(text)
+            self.cond.notify_all()
+
+    def finish(self, result: dict) -> None:
+        with self.cond:
+            self.result = result
+            self.cond.notify_all()
+
+    def text(self) -> str:
+        with self.cond:
+            return "".join(self.chunks)
+
+    def wait(self, after: int, timeout: float) -> tuple:
+        """⇒ (المقاطع بعد ‎after‎، النتيجة أو None). ينتظر جديداً حتى المهلة."""
+        with self.cond:
+            self.cond.wait_for(lambda: len(self.chunks) > after or self.result is not None, timeout)
+            return list(self.chunks[after:]), self.result

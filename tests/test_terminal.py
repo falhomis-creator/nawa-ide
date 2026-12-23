@@ -3,6 +3,7 @@
 الجلسات هنا عمليات Python صغيرة تمرّ على القفّاز نفسه الذي تمرّ عليه الصدفة، لا صدفة المالك ولا أوامره.
 
 - Pty / Managing / Environment: FR-111 (AC-1.6): إدخال ومخرج، حجم، إشارة، إغلاق، مخزن حلقي، مشتركون، حدود، كنس، بيئة.
+- TermText / Mention: FR-114 (AC-1.8): نص الطرفية النظيف، الحجب التقريبي، اختيار الجلسة والتحديد، والحقن في حالّ الإشارات.
 - TicketsTest / Http / Sse / WebSocketAsgi: FR-112 و FR-113 (AC-1.7): المسارات، النقلان، ومصفوفة رفض WebSocket.
 - RealSocket: دورة كاملة على مقبس حلقي مؤقت بخادم uvicorn ومكتبة ‎websockets‎ (يُتخطى إن غابت).
 
@@ -28,7 +29,7 @@ for p in (HERE, HUB):
         sys.path.insert(0, p)
 
 import test_workspace as tw  # noqa: E402
-from workspace import guard, routes, terminal  # noqa: E402
+from workspace import guard, routes, terminal, termtext  # noqa: E402
 
 PORT, SECRET, HUB_HEADER, asgi = tw.PORT, tw.SECRET, tw.HUB_HEADER, tw.asgi
 HOST = f"127.0.0.1:{PORT}"
@@ -339,6 +340,136 @@ class Environment(PtyBase):
             self.assertIn(terminal.shell_path(), ("/bin/bash", "/bin/sh"))
 
 
+class TermText(unittest.TestCase):
+    def test_escape_sequences_carriage_returns_and_erases_are_rendered_away(self):
+        raw = ("\x1b]0;window title\x07\x1b[1;32mgreen\x1b[0m ok\r\n"
+               "progress 10%\rprogress 100%\r\x1b[Kdone\r\n"                      # شريط تقدم ثم مسح السطر
+               "abc\b\bXY\r\n"
+               "\x1b[2Kwiped\x1b[1;1H\x1b[?25l\r\n"
+               "tab\there\x07\x00\r\n"
+               "\x1b(B\x1b=plain\x1bPdcs payload\x1b\\ after\r\n"
+               "عربي \x1b[31mأحمر\x1b[m\r\n"
+               "overwrite me\rnew\r\n")
+        rows, cut = termtext.clean(raw, 50)
+        self.assertEqual((rows, cut), (["green ok", "done", "aXY", "wiped", "tab\there", "plain after", "عربي أحمر", "newrwrite me"], False))
+        self.assertNotIn("\x1b", "\n".join(rows))
+        self.assertEqual(termtext.clean("\x1b[31", 5)[0], [])                            # تسلسل مبتور في آخر المخزن
+        self.assertEqual(termtext.clean("", 5), ([], False))
+
+    def test_only_the_tail_is_kept(self):
+        raw = "\r\n\r\n" + "".join(f"line {i}\r\n" for i in range(1000)) + "\r\n\r\n"
+        rows, cut = termtext.clean(raw, 200)
+        self.assertEqual((len(rows), rows[0], rows[-1], cut), (200, "line 800", "line 999", True))
+        self.assertEqual(termtext.clean("a\nb\nc\n", 2), (["b", "c"], True))
+        self.assertEqual(termtext.clean("\n\na\nb\n\n", 5), (["a", "b"], False))
+
+    def test_known_key_shapes_are_masked_and_ordinary_text_is_not(self):
+        secrets_ = ["sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv", "sk-proj-0123456789abcdefghij", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11ABCDEFG0abcdefghijkl",
+                    "xoxb-123456789012-abcdefghij", "AKIAIOSFODNN7EXAMPLE", "AIzaSyA-abcdefghijklmnopqrstuvwxyz012",
+                    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM"]
+        text = "\n".join(f"value {i}: {s}" for i, s in enumerate(secrets_))
+        text += ("\nexport OPENAI_API_KEY=plain-value-123\nDB_PASSWORD: \"with spaces inside\"\ncurl -H 'Authorization: Bearer abcdefghijklmnop.1234'"
+                 "\ngit clone https://user:hunter22@example.com/repo.git\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\nabc\n-----END RSA PRIVATE KEY-----\nafter key")
+        out, n = termtext.redact(text)
+        for s in secrets_ + ["plain-value-123", "with spaces inside", "abcdefghijklmnop.1234", "hunter22", "MIIEow"]:
+            self.assertNotIn(s, out, s)
+        self.assertEqual(n, len(secrets_) + 5)
+        for kept in ("export OPENAI_API_KEY=" + termtext.MASK, "DB_PASSWORD: " + termtext.MASK, "Bearer " + termtext.MASK, "https://user:" + termtext.MASK + "@example.com/repo.git",
+                     "after key"):
+            self.assertIn(kept, out, kept)
+        plain = "total tokens: 15230\npassword: \nTOKEN_COUNT=42\nRan 31 tests in 5.868s\nsha 0f3a9c1d2e4b5a69788796a5b4c3d2e1f0a9b8c7\nmasked token=" + termtext.MASK
+        self.assertEqual(termtext.redact(plain), (plain, 0))                             # أرقام وبصمات ونص عادي: كما هي
+
+
+class Mention(PtyBase):
+    NOISY = ("import sys\n"
+             "print('\\x1b]0;title\\x07\\x1b[32m$ make test\\x1b[0m')\n"
+             "print('progress 1/2\\rprogress 2/2')\n"
+             "print('API_KEY=%s')\n"
+             "print('FAILED tests/test_x.py::test_y', flush=True)\n"
+             "sys.stdin.readline()\n") % SECRET
+
+    def test_the_last_active_session_of_the_root_as_clean_text(self):
+        s = self.start(self.NOISY)
+        self.wait(s, "FAILED")
+        m = self.term.mention("", self.root)
+        self.assertEqual((m["id"], m["title"], m["root"], m["selection"], m["alive"], m["truncated"], m["redacted"], m["lines"]), (s.id, "proj", self.root, False, True, False, 1, 4))
+        self.assertEqual(m["text"], "$ make test\nprogress 2/2\nAPI_KEY=" + termtext.MASK + "\nFAILED tests/test_x.py::test_y")
+        self.assertNotIn(SECRET, json.dumps(m, ensure_ascii=False))
+        self.assertEqual(self.term.mention(s.id)["text"], m["text"])                     # بالمعرّف، بلا جذر
+        self.assertEqual(self.term.mention(s.id.upper(), "/anything")["id"], s.id)
+        self.assertEqual((self.term.mention("", self.root, lines=2)["text"], self.term.mention("", self.root, lines=2)["truncated"]),
+                         ("API_KEY=" + termtext.MASK + "\nFAILED tests/test_x.py::test_y", True))
+        s.write(b"\n")
+        self.wait_exit(s)
+        m = self.term.mention("", self.root)                                             # المنتهية تبقى مشاراً إليها ما دامت في القائمة
+        self.assertEqual((m["id"], m["alive"]), (s.id, False))
+
+    def test_which_session_is_picked(self):
+        self.registered.append({"root": str(self.other), "source": "folder"})
+        self.script(ECHO)
+        first, elsewhere = self.term.get(self.term.create(self.root, title="أولى")["id"]), self.term.get(self.term.create(str(self.other), title="أخرى")["id"])
+        second = self.term.get(self.term.create(self.root, title="ثانية")["id"])
+        for s in (first, elsewhere, second):
+            self.wait(s, "ready")
+        second.last_active = second.last_output = time.time() + 5
+        self.assertEqual(self.term.mention("", self.root)["title"], "ثانية")              # الأحدث نشاطاً في جذر الدور
+        first.write(b"x\n")
+        self.wait(first, "got:x")
+        first.last_output = time.time() + 10
+        self.assertEqual(self.term.mention("", self.root)["title"], "أولى")
+        self.assertEqual(self.term.mention("", str(self.other))["title"], "أخرى")          # جذر آخر: جلسته هو
+        self.assertEqual(self.term.mention("")["title"], "أولى")                          # بلا جذر: الأحدث في الكل
+        first.write(b"quit\n")
+        self.wait_exit(first)
+        self.assertEqual(self.term.mention("", self.root)["title"], "ثانية")              # الحية قبل المنتهية
+        for value, root, status in (("", str(self.dir / "third"), 404), ("ffffffffffffffff", self.root, 404), ("nope", self.root, 400), ("../x", self.root, 400),
+                                    ("sel", self.root, 404), (second.id + ":sel", self.root, 404), ("a:b:sel", self.root, 400)):
+            with self.assertRaises(tw.WorkspaceError) as cm:
+                self.term.mention(value, root)
+            self.assertEqual(cm.exception.status, status, value)
+
+    def test_the_selection_is_deposited_by_the_ui_and_mentioned_as_sel(self):
+        a, b = self.start(), self.start()
+        self.wait(a, "ready")
+        picked = "\x1b[31mTraceback\x1b[0m line 3\r\nTOKEN=abcdef123456\r\n"
+        st, r, _ = asgi(self.app, "POST", f"{T}/{a.id}/selection", {"text": picked}, headers=HUB_HEADER)
+        self.assertEqual((st, r), (200, {"id": a.id, "selection": True, "chars": len(picked)}))
+        b.last_output = time.time() + 10                                                 # الأحدث بلا تحديد: ‎sel‎ تأخذ صاحبة التحديد
+        m = self.term.mention("sel", self.root)
+        self.assertEqual((m["id"], m["selection"], m["text"], m["redacted"]), (a.id, True, "Traceback line 3\nTOKEN=" + termtext.MASK, 1))
+        self.assertEqual(self.term.mention(a.id + ":sel")["text"], m["text"])
+        self.assertTrue(a.info()["selection"] and not b.info()["selection"])
+        self.assertEqual([x["value"] for x in self.term.suggestions(self.root)], [b.id, a.id, a.id + ":sel"])
+        self.assertEqual(self.term.suggestions(str(self.other)), [])
+        self.assertEqual(asgi(self.app, "POST", f"{T}/{a.id}/selection", {"text": "x" * (terminal.SELECTION_MAX + 1)}, headers=HUB_HEADER)[0], 413)
+        self.assertEqual(asgi(self.app, "POST", f"{T}/{a.id}/selection", {"text": 5}, headers=HUB_HEADER)[0], 400)
+        self.assertEqual(asgi(self.app, "POST", f"{T}/nope/selection", {"text": "x"}, headers=HUB_HEADER)[0], 404)
+        self.assertEqual(asgi(self.app, "POST", f"{T}/{a.id}/selection", {"text": "x"}, headers=HUB_HEADER, client="192.168.1.9")[0], 403)
+        self.assertEqual(asgi(self.app, "POST", f"{T}/{a.id}/selection", {"text": ""}, headers=HUB_HEADER)[1]["selection"], False)       # نص فارغ يمسحه
+        with self.assertRaises(tw.WorkspaceError):
+            self.term.mention("sel", self.root)
+
+    def test_the_real_manager_plugs_into_the_agent_resolver(self):
+        """الحقن كما في ‎server.py‎: ‎Resolver.terminals = Manager‎ — الواجهتان متطابقتان، والنص يصل الوسم نظيفاً ومحجوب المفاتيح."""
+        from types import SimpleNamespace
+        from agent import mentions
+        s = self.start(self.NOISY)
+        self.wait(s, "FAILED")
+        r = mentions.Resolver(SimpleNamespace(arc=None, read_global=lambda: ""))
+        r.terminals = self.term
+        st = {"mention_budget": 60000, "api_tools_root": self.root}
+        res = r.resolve(mentions.parse(f"@terminal @terminal:{s.id} @terminal:sel @terminal:ffffffffffffffff")[0], self.root, st)
+        self.assertEqual([bool(i.get("error")) for i in res["items"]], [False, False, True, True])
+        self.assertIn(f'<mention ref="@terminal" kind="terminal" id="{s.id}" title="proj" lines="4" state="live">\n$ make test\nprogress 2/2\nAPI_KEY={termtext.MASK}\nFAILED', res["text"])
+        self.assertEqual((res["items"][2]["error"], res["items"][3]["error"]), ("لا تحديد مودَع من الطرفية لهذا المشروع", "جلسة طرفية غير موجودة"))
+        self.assertNotIn(SECRET, res["text"])
+        self.assertNotIn("\x1b", res["text"])
+        self.assertEqual([i["value"] for i in r.suggest("terminal", "", self.root)], [s.id])
+        server_src = Path(HUB, "server.py").read_text(encoding="utf-8")
+        self.assertIn("_chat_router.chat.mentions.terminals = _ws_router.workspace.terminals", server_src)
+
+
 class TicketsTest(unittest.TestCase):
     def test_single_use_short_lived_and_bound_to_one_session(self):
         now = [1000.0]
@@ -550,8 +681,8 @@ class WebSocketAsgi(PtyBase):
         self.assertEqual(texts[-1], {"type": "exit", "code": 0})
         stream = b"".join(m["bytes"] for m in sent if m.get("bytes"))
         self.assertEqual(stream, s.snapshot())                                           # اللقطة ثم الحي: المخزن كله بلا فجوة
-        self.assertIn(b"got:hello size:80x24", stream)
-        self.assertIn(b"got:quit size:90x20", stream)                                    # تغيير الحجم وصل قبل الإدخال التالي
+        self.assertIn(b"got:hello size:", stream)                                        # حجمه يتبع توقيت قراءة العملية لإدخالها؛ لا يُفترض
+        self.assertIn(b"got:quit size:90x20", stream)                                    # المضمون: تغيير الحجم وصل قبل الإدخال الذي تلاه
         self.assertEqual(s.subs, [])
 
     def test_the_refusal_matrix(self):

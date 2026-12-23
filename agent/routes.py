@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 import project_tools as ptools
@@ -14,6 +14,7 @@ import project_tools as ptools
 from . import checkpoints, compaction, mentions, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+VERIFY_POLL_S = 1.0             # انتظار جديد المخرج في بث التحقق
 UI_FILES = {"agent-ui.js": "agent.js", "speckit-ui.js": "speckit.js", "context-ui.js": "context.js"}        # المسار ⇒ الملف في static/
 
 
@@ -170,6 +171,35 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     @router.post("/api/speckit/verify")
     async def sk_verify(request: Request):
         return await run(runner.verify, await body_of(request))
+
+    @router.post("/api/speckit/verify/start")
+    async def speckit_verify_start(request: Request):
+        return await run(runner.verify_start, await body_of(request))
+
+    @router.post("/api/speckit/verify/{job}/stop")
+    async def speckit_verify_stop(job: str):
+        return await run(runner.verify_stop, job)
+
+    @router.get("/api/speckit/verify/{job}/stream")
+    async def speckit_verify_stream(job: str):
+        """SSE: ‎output‎ أثناء التنفيذ ثم ‎done‎ بالنتيجة (بشكل ‎POST /api/speckit/verify‎). إعادة الاتصال تعيد المخرج من أوله."""
+        j = await run(runner.verify_job, job)
+
+        async def gen():
+            sent, quiet = 0, 0.0
+            while True:
+                chunks, result = await run_in_threadpool(j.wait, sent, VERIFY_POLL_S)
+                sent += len(chunks)
+                for text in chunks:
+                    yield f"event: output\ndata: {json.dumps({'text': text}, ensure_ascii=False)}\n\n".encode("utf-8")
+                if result is not None and not chunks:
+                    yield f"event: done\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode("utf-8")
+                    return
+                quiet = 0.0 if chunks else quiet + VERIFY_POLL_S
+                if quiet >= 15:
+                    quiet = 0.0
+                    yield b": ping\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     router.speckit, router.speckit_runner = kit, runner
     return router

@@ -316,11 +316,11 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   const posts = () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/messages')).length;
   const lastPost = () => calls.filter(c => c.method === 'POST' && c.path.endsWith('/messages')).pop();
   const chipsNow = () => $$('#cxChips .cxChip').map(n => n.querySelector('.cxRef').textContent + (n.classList.contains('err') ? '!' : ''));
-  check('HubContext محمَّل وشرائحه في مربّع الإدخال', !!w.HubContext && !!$('#chBox #cxChips') && w.HubContext.kinds().join() === 'file,folder,git,archive,spec,map');
+  check('HubContext محمَّل وشرائحه في مربّع الإدخال', !!w.HubContext && !!$('#chBox #cxChips') && w.HubContext.kinds().join() === 'file,folder,git,archive,spec,map,terminal');
   type('راسل a@b.com'); await wait(20);
   check('البريد ليس إشارة', !menuOpen());
   type('اقرأ @'); await wait(20);
-  check('@ يفتح قائمة الأنواع الستة', menuOpen() && options().length === 6, options().join());
+  check('@ يفتح قائمة الأنواع السبعة', menuOpen() && options().length === 7 && options()[6] === 'الطرفية', options().join());
   type('اقرأ @fi'); await wait(20);
   check('الترشيح بالحروف', options().join() === 'ملف', options().join());
   const sentBefore = posts();
@@ -341,7 +341,7 @@ function check(name, cond, extra) { if (cond) passed++; else failed.push(name + 
   click($('#cxChips .cxChip.err .cxDel')); await wait(30);
   check('حذف شريحة مكتوبة يحذفها من النص', !inp.value.includes('.env') && chipsNow().join() === '@file:src/util.py', inp.value);
   click($('#chAttach')); await wait(20);
-  check('زر + يعرض «رفع ملف…» ثم الأنواع', menuOpen() && options()[0] === 'رفع ملف…' && options().length === 7, options().join());
+  check('زر + يعرض «رفع ملف…» ثم الأنواع', menuOpen() && options()[0] === 'رفع ملف…' && options().length === 8, options().join());
   click($$('#cxMenu .cxIt')[3]); await wait(30);
   check('Git من + يضيف شريحة بلا قيمة', !menuOpen() && chipsNow().includes('@git'), chipsNow().join());
   click($('#chAttach')); await wait(20); click($$('#cxMenu .cxIt')[2]); await wait(80);

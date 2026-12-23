@@ -93,6 +93,8 @@ _chat_router.chat.mentions.terminals = _ws_router.workspace.terminals      # @te
 - `agent/speckit_run.py`: `_verify_prepare(body)` (الفحوص القائمة كما هي) يستعمله `verify` و `verify_start`؛ `VerifyJob` (أحداث، إشارة إيقاف، نتيجة) في سجل محدود (آخر 20) · `verify_start` ⇒ `{"job"}` · `verify_events(job, after)` · `verify_stop(job)`.
 - المسارات: `POST /api/speckit/verify/start` · `GET /api/speckit/verify/{job}/stream` (SSE: `output` ثم `done` بالنتيجة) · `POST /api/speckit/verify/{job}/stop`.
 
+- كما نُفّذ (المهمة 5): نص الإشارة في وحدة خالصة `workspace/termtext.py`؛ المدير يكشف `mention` و `suggestions` و `select` (المسار `POST …/terminals/{id}/selection`). `static/context.js` كسب النوع `terminal` لأن عقد الواجهة يطابق أنواع الخادم. سجل مهام التحقق يحفظ آخر 20 مهمة، وبثّ كل مهمة بسقف 2 مليون محرف؛ نتيجة الإيقاف بمفاتيح المسار المتزامن نفسها ومعها `stopped`.
+
 ## 5. تصميم الركيزة 2 (الجولة 2)
 
 - `web/`: `package.json` · `vite.config.ts` (`base: "/ide/"`، وكيل تطوير إلى اللوحة) · `src/main.tsx` · `src/app/` (التخطيط والحالة) · `src/panels/` (Tree · Search · Git · Terminal) · `src/editor/` (Monaco، التبويبات، الفروق، `Ctrl+K`) · `src/api/` (عميل واحد يضيف `X-Claude-Hub`) · `src/i18n/{ar,en}.ts` · `src/theme/tokens.css` (الرموز نفسها).
