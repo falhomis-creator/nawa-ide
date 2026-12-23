@@ -9,7 +9,7 @@
 | [`001-unified-providers`](001-unified-providers/SUMMARY.md) | **مغلقة** | `feat/nawa-phase1` | حزمة `providers/`: أي حساب وأي موديل (Claude CLI بحسابات معزولة، Anthropic API، OpenAI-compatible، Gemini) بحلقة أدوات وموافقات واحدة. |
 | [`002-unified-agent-engine`](002-unified-agent-engine/SUMMARY.md) | **مغلقة** | `002-unified-agent-engine` | حزمة `agent/`: نواة الوكيل المستخرجة من `chat_module.py` · أوضاع الوكيل (`ask` / `plan` / `agent` / `debug`) · نقاط الاسترجاع (Checkpoints) · فاصل `<think>` · Spec-Kit داخل الـ IDE (تشغيل مهمة بنقرة) · واجهة الأعمدة الثلاثة بهوية Warm Minimalist. |
 | [`003-context-mcp-compaction`](003-context-mcp-compaction/spec.md) | **مغلقة** (2026-12-23، 10 مهام، [سجل الإغلاق](003-context-mcp-compaction/SUMMARY.md)) | `003-context-mcp-compaction` | `@mentions` (`@file` / `@folder` / `@git` / `@archive` / `@spec` / `@map`) وخريطة مستودع خفيفة على خطّاف `turn_context` · توحيد حلقتي الأدوات · عدّاد السياق و Auto-Compaction · OpenAI Responses API · عميل MCP موحّد (`mcp_client/`) يمر على بوابة الموافقة مع استيراد خوادم Claude Desktop · مرآة Claude (`sync/`): جلسات Code المحلية، مجلد التصدير والذاكرة السحابية، ونقطة مزامنة مع إضافة متصفح. |
-| `004-ide-workspace-shell` | مخططة | — | واجهة Vite + React: Monaco (تبويبات، Diff Editor، Ctrl+K)، شجرة الملفات، بحث ripgrep، لوحة Git، طرفية PTY عبر `xterm.js`.، ومعها `@terminal` وبث مخرجات أمر التحقق (مرحَّلان من 003). |
+| [`004-ide-workspace-shell`](004-ide-workspace-shell/spec.md) | **قيد التنفيذ** (3 جولات، 10 مهام، 80 بنداً) | `004-ide-workspace-shell` | حزمة `workspace/`: ملفات بفحص تعارض، بحث (`ripgrep` وبديل قياسي)، Git (قراءة و `stage` / `discard` / `commit`)، طرفية PTY عبر WebSocket محروس مع بديل SSE · `@terminal` وبث أمر التحقق وإيقافه (مرحَّلان من 002 و 003) · واجهة Vite + React على `/ide/` بجانب القائمة: Monaco (تبويبات، Diff Editor، `Ctrl+K`)، شجرة الملفات، البحث، Git، طرفية `xterm.js`، وقاموس عربي/إنجليزي. |
 | `005-scale-desktop` | فكرة | — | `tree-sitter` Repo Map موسّع، وصول آمن عبر LAN/WireGuard، مُغلِّف سطح مكتب خفيف. |
 
 ## حدود 002 و 003 (ولماذا)
@@ -27,8 +27,9 @@
 | ~~فصل `<think>` من النص~~ · ~~تقليص `chat_module.py`~~ (من 001) | أُنجزا في 002 (المهمتان 4 و 1) |
 | ~~توحيد حلقتي الأدوات (`agent/loop.py` و `agent/anthropic_loop.py`)~~ | أُنجز في 003 (المهمة 4) |
 | ~~`@mentions` على خطّاف `agent/turn_context.py`~~ | أُنجز في 003 (المهمتان 2 و 3) |
-| بث مخرجات أمر التحقق وإيقافه (اليوم داخل الطلب بمهلة 30 دقيقة) · `@terminal` | 004 مع الطرفية (`OD-003.17`) |
-| ترجمة إنجليزية كاملة للواجهة (LTR يقلب الهيكل فقط) · فحص بصري آلي للواجهة | 004 |
+| بث مخرجات أمر التحقق وإيقافه · `@terminal` | 004، الجولة 1 (المهمة 5) |
+| ترجمة إنجليزية (LTR يقلب الهيكل فقط) | 004، الجولة 2: قاموسان لهيكل IDE الجديد؛ الواجهة القائمة تبقى عربية |
+| فحص بصري آلي للواجهة | غير مجدول |
 | بقية مؤجَّل 002 | `002-unified-agent-engine/spec.md` §8 (B-1 … B-16) |
 | ~~OpenAI Responses API~~ | أُنجز في 003 (المهمة 6)؛ بلا نداء حي بعد |
 | مؤجَّل 003 | `003-context-mcp-compaction/spec.md` §8 (B-1 … B-14) |
