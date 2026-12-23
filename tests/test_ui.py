@@ -283,6 +283,23 @@ class Served(ta.ChatBase):
         finally:
             self.assertEqual(call(app, "DELETE", "/api/sync/token", headers=[("x-claude-hub", "1")])[0], 200)
 
+    def test_workspace_routes_are_mounted_behind_the_guard(self):
+        """004 T1 — ‎/api/workspace/*‎ على تطبيق الخادم: الجذور من المشاريع والمجلدات المحفوظة، والكتابة بلا الترويسة أو بأصل غريب مرفوضة."""
+        import json
+        app, call = self.app(), self.e.tc.call
+        st, body = self.get("/api/workspace/roots")
+        self.assertEqual((st, isinstance(json.loads(body)["roots"], list)), (200, True))
+        self.assertEqual(self.get("/api/workspace/roots", host="evil.example")[0], 403)
+        self.assertEqual(call(app, "GET", "/api/workspace/tree", query="root=/etc")[0], 404)                 # ليس جذراً مسجلاً
+        self.assertEqual(call(app, "GET", "/api/workspace/file", query="root=/etc&path=passwd")[0], 404)
+        new = json.dumps({"root": "/tmp", "path": "nawa-guard-probe.txt", "content": "x", "create": True})
+        self.assertEqual(call(app, "PUT", "/api/workspace/file", new)[0], 403)
+        self.assertEqual(call(app, "PUT", "/api/workspace/file", new, headers=[("x-claude-hub", "1"), ("origin", "https://example.com")])[0], 403)
+        self.assertEqual(call(app, "PUT", "/api/workspace/file", new, headers=[("x-claude-hub", "1")])[0], 404)               # مرّ الحارس فرفضه الجذر
+        for path in ("/api/workspace/fs/create", "/api/workspace/fs/rename", "/api/workspace/fs/delete"):
+            self.assertEqual(call(app, "POST", path, "{}")[0], 403, path)
+        self.assertFalse(os.path.exists("/tmp/nawa-guard-probe.txt"))
+
     def test_config_feeds_the_mode_picker(self):
         import json
         st, body = self.get("/api/agent/config")

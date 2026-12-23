@@ -301,7 +301,7 @@ class Boundaries(unittest.TestCase):
 
     def test_monoliths_stay_within_their_limits(self):
         self.assertLessEqual(self.lines("chat_module.py"), 2650)           # G-02
-        self.assertLessEqual(self.lines("server.py"), 1952 + 15)           # أغلفة رفيعة فقط
+        self.assertLessEqual(self.lines("server.py"), 1962 + 30)           # أغلفة رفيعة فقط (004: تركيب workspace/ وفرع websocket في الحارس)
 
     def test_dependency_direction(self):
         """‎server → chat_module → agent → providers‎، و ‎agent → project_tools‎؛ لا عكس."""
@@ -328,7 +328,7 @@ class Boundaries(unittest.TestCase):
         body = sh[sh.index("s_nawa_python() {"):]
         body = body[:body.index("\n}")]
         for suite in ("test_providers", "test_chat", "test_agent", "test_think_split", "test_speckit", "test_ui", "test_e2e",
-                      "test_context", "test_loop", "test_compaction", "test_mcp", "test_sync"):
+                      "test_context", "test_loop", "test_compaction", "test_mcp", "test_sync", "test_workspace"):
             self.assertRegex(body, rf"\b{suite}\b", suite)
 
     def test_handoff_tool_is_untouched_by_the_spec(self):

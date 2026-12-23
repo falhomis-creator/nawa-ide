@@ -39,14 +39,14 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_workspace`
 - `.venv/bin/python -W ignore -m unittest tests.test_ui tests.test_e2e`
 
-- [ ] T001 `workspace/roots.py`: `WorkspaceError` و `Roots` (الجذور المسموحة، `resolve`، `tools`، حارس الحلقة)
-- [ ] T002 `workspace/files.py`: الشجرة الكسولة بأعلام `locked` و `noisy` و `ignored` (من `git check-ignore`) والسقف
-- [ ] T003 القراءة: الحدود (2MB، ثنائي، UTF-8) والبصمة ونهاية السطر
-- [ ] T004 الكتابة: `expect_sha` والتعارض `409` والكتابة الذرّية وحفظ الأذونات
-- [ ] T005 الإنشاء وإعادة التسمية والحذف بتأكيد
-- [ ] T006 `workspace/routes.py`: مسارات `/api/workspace/roots|tree|file|fs/*` وتركيبها في `server.py`
-- [ ] T007 اختبارات: مصفوفة المسارات (عبور، مطلق، رابط رمزي، حساس، `.git`) والتعارض والحذف وحارس الحلقة
-- [ ] T008 ربط `test_workspace` في `tests/run_tests.sh` وفحص المسارات خلف الحارس في `test_ui.py`
+- [x] T001 `workspace/roots.py`: `WorkspaceError` و `Roots` (الجذور المسموحة، `resolve`، `tools`، حارس الحلقة)
+- [x] T002 `workspace/files.py`: الشجرة الكسولة بأعلام `locked` و `noisy` و `ignored` (من `git check-ignore`) والسقف
+- [x] T003 القراءة: الحدود (2MB، ثنائي، UTF-8) والبصمة ونهاية السطر
+- [x] T004 الكتابة: `expect_sha` والتعارض `409` والكتابة الذرّية وحفظ الأذونات
+- [x] T005 الإنشاء وإعادة التسمية والحذف بتأكيد
+- [x] T006 `workspace/routes.py`: مسارات `/api/workspace/roots|tree|file|fs/*` وتركيبها في `server.py`
+- [x] T007 اختبارات: مصفوفة المسارات (عبور، مطلق، رابط رمزي، حساس، `.git`) والتعارض والحذف وحارس الحلقة
+- [x] T008 ربط `test_workspace` في `tests/run_tests.sh` وفحص المسارات خلف الحارس في `test_ui.py`
 
 ---
 

@@ -513,6 +513,7 @@ from agent import routes as agent_routes  # noqa: E402 — أوضاع الوكي
 from providers import routes as provider_routes  # noqa: E402 — حسابات ونماذج كل المزوّدين: حزمة providers/
 from mcp_client import routes as mcp_routes  # noqa: E402 — خوادم MCP واستيراد Claude Desktop: حزمة mcp_client/
 from sync import routes as sync_routes  # noqa: E402 — مرآة Claude (جلسات Code، مجلد التصدير، نقطة المزامنة): حزمة sync/
+from workspace import routes as workspace_routes  # noqa: E402 — مساحة عمل IDE (ملفات، بحث، Git، طرفية): حزمة workspace/
 from providers.registry import Registry  # noqa: E402
 _registry = Registry(DATA_DIR)
 _archive_router = archive_module.build_router(DATA_DIR, HUB_DIR)
@@ -520,8 +521,12 @@ app.include_router(_archive_router)
 _chat_router = chat_module.build_router(_archive_router.archive, DATA_DIR, HUB_DIR, GLOBAL_MEMORY,
                                         claude_finder=lambda: claude_path(), registry=_registry)
 app.include_router(_chat_router)
-app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=lambda: load_projects(),
-                                             loop_running=lambda root: bool(find_loop(Path(root))) or loop_lock_held(Path(root))))
+_loop_on = lambda root: bool(find_loop(Path(root))) or loop_lock_held(Path(root))  # noqa: E731 — حلقة handoff تعمل على الجذر (قراءة فقط)
+app.include_router(agent_routes.build_router(_chat_router.chat, list_projects=lambda: load_projects(), loop_running=_loop_on))
+# مساحة العمل: الجذور نفسها التي يراها Spec-Kit (المشاريع المسجلة ثم مجلدات المحادثة المحفوظة)؛ لا مسار حر من العميل
+_ws_router = workspace_routes.build_router(lambda: [{"root": p.get("path"), "label": p.get("name") or p.get("id"), "source": "project"} for p in load_projects()]
+                                           + [{"root": f, "source": "folder"} for f in _chat_router.chat.folders()], loop_running=_loop_on, port=PORT)
+app.include_router(_ws_router)
 app.include_router(provider_routes.build_router(_registry, HUB_DIR))
 app.include_router(mcp_routes.build_router(_chat_router.chat.mcp.store, _chat_router.chat.mcp.registry))
 app.include_router(sync_routes.build_router(_archive_router.archive, DATA_DIR, GLOBAL_MEMORY, poll=not os.environ.get("CLAUDE_HUB_DATA"), port=PORT,
