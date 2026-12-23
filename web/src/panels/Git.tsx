@@ -68,7 +68,7 @@ function Checkpoints({ root }: { root: string }) {
     <>
       {items.map((cp) => (
         <div key={cp.id}>
-          <div className="row" role="button" tabIndex={0} title={cp.id} style={{ paddingInlineStart: 22 }} onClick={() => expand(cp.id)} onKeyDown={(e) => e.key === 'Enter' && expand(cp.id)}>
+          <div className="row" role="button" tabIndex={0} title={`${cp.id} · ${t('git.checkpoint.files', { n: cp.files })}`} style={{ paddingInlineStart: 22 }} onClick={() => expand(cp.id)} onKeyDown={(e) => e.key === 'Enter' && expand(cp.id)}>
             <Icon name="history" small />
             <span className="name">{cp.label || cp.kind}</span>
             <span className="tail mono ltr">{(cp.created_at || '').replace('T', ' ').slice(5, 16)}</span>

@@ -8,6 +8,7 @@
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_ui‎
 """
+import json
 import os
 import re
 import shutil
@@ -524,6 +525,32 @@ class IdeShell(unittest.TestCase):
         self.assertEqual(used - set(ar), set())
         self.assertTrue(ARABIC.search((WEB / "src" / "i18n" / "ar.ts").read_text(encoding="utf-8")))
 
+    def test_every_message_is_used_translated_and_keeps_its_placeholders(self):
+        """004 T094 — مراجعة الرسائل باللغتين: لا مفتاح بلا استعمال، لا قيمة فارغة، المتغيرات نفسها في اللغتين، ولا لغة في غير قاموسها."""
+        def entries(name):
+            src = (WEB / "src" / "i18n" / name).read_text(encoding="utf-8")
+            return dict(re.findall(r"^\s*'([\w.]+)':\s*'((?:[^'\\]|\\.)*)',?\s*$", src, flags=re.M))
+        ar, en = entries("ar.ts"), entries("en.ts")
+        self.assertEqual((set(ar), len(ar)), (set(en), len(dict_keys("ar.ts"))))
+        code = "\n".join(f.read_text(encoding="utf-8") for f in web_sources() if f.parent.name != "i18n" and f.suffix != ".css")
+        used = set(re.findall(r"'([a-z]\w*(?:\.\w+)+)'", code))
+        prefixes = set(re.findall(r"`([a-z][\w.]*\.)\$\{", code))                              # مفاتيح تُركَّب: ‎t(`editor.${reason}`)‎
+        self.assertEqual([k for k in ar if k not in used and not any(k.startswith(p) for p in prefixes)], [])
+        names = lambda v: sorted(re.findall(r"\{(\w+)\}", v))  # noqa: E731
+        for k in ar:
+            self.assertTrue(ar[k].strip() and en[k].strip(), k)
+            self.assertEqual(names(ar[k]), names(en[k]), k)
+            self.assertEqual(ar[k].rstrip().endswith("."), en[k].rstrip().endswith("."), k)
+        self.assertEqual(sorted(k for k in ar if not ARABIC.search(ar[k])), ["app.lang", "app.title", "panel.git"])     # أسماء علم فقط
+        self.assertEqual([k for k in en if ARABIC.search(en[k])], ["app.lang"])                     # زر اللغة يعرض اسم اللغة الأخرى
+        # الحالات الفارغة والأخطاء: كل لوحة تقول ما حدث بلغة المالك، وتعذّر الوصول إلى الخادم له رسالته
+        for rel in ("panels/Tree.tsx", "panels/Search.tsx", "panels/Git.tsx", "panels/Terminal.tsx", "panels/Verify.tsx", "editor/Diff.tsx", "editor/buffers.ts", "editor/InlineEdit.tsx"):
+            self.assertIn("t('app.offline')", web(rel), rel)
+        for rel, key in (("panels/Tree.tsx", "tree.empty"), ("panels/Search.tsx", "search.none"), ("panels/Git.tsx", "git.notRepo"), ("panels/Git.tsx", "git.clean"),
+                         ("panels/Git.tsx", "git.checkpoints.none"), ("panels/Terminal.tsx", "term.empty"), ("panels/Terminal.tsx", "term.limit"),
+                         ("panels/Verify.tsx", "verify.none"), ("panels/Verify.tsx", "verify.noCommands"), ("app/App.tsx", "roots.none"), ("app/App.tsx", "status.noRepo")):
+            self.assertIn("'%s'" % key, web(rel), (rel, key))
+
     def test_no_arabic_text_inside_components(self):
         """AC-2.4 — النص في القاموسين وحدهما: لا حرف عربي في مكوّن أو نمط أو في صفحة الدخول."""
         for f in web_sources() + [WEB / "index.html", WEB / "vite.config.ts"]:
@@ -662,6 +689,41 @@ class IdeEditor(unittest.TestCase):
         for f in (dist / "assets").iterdir():
             if f.suffix in (".js", ".css") and f.stat().st_size < 600_000:
                 self.assertNotRegex(f.read_text(encoding="utf-8", errors="replace"), r"https?://(?:cdn|unpkg|fonts\.googleapis)", f.name)
+
+
+class IdeBuildCheck(unittest.TestCase):
+    """004 T092 — فحص البناء الإنتاجي حين تتوفر الحزم محلياً: فحص الأنواع بلا شبكة، وبناء يطابق المصدر الحالي. لا يكتب في ‎web/dist‎."""
+
+    @unittest.skipUnless(shutil.which("node") and (WEB / "node_modules" / "typescript" / "bin" / "tsc").is_file(), "لا حزم في web/node_modules (شغّل bash bin/build_ide.sh)")
+    def test_sources_type_check_offline(self):
+        before = sorted((str(f), f.stat().st_mtime_ns) for f in (WEB / "dist").rglob("*")) if (WEB / "dist").is_dir() else []
+        res = subprocess.run(["node", str(WEB / "node_modules" / "typescript" / "bin" / "tsc"), "--noEmit", "-p", str(WEB)],
+                             capture_output=True, text=True, timeout=300, cwd=str(WEB))
+        self.assertEqual((res.returncode, res.stdout.strip()[-1500:]), (0, ""), res.stderr[-500:])
+        after = sorted((str(f), f.stat().st_mtime_ns) for f in (WEB / "dist").rglob("*")) if (WEB / "dist").is_dir() else []
+        self.assertEqual(after, before)
+
+    @unittest.skipUnless((WEB / "dist" / "index.html").is_file(), "لا بناء في web/dist (شغّل bash bin/build_ide.sh)")
+    def test_the_build_matches_the_current_sources(self):
+        """بناء قديم يُكشف هنا: كل مفتاح في القاموسين الحاليين موجود في الحزمة المبنية."""
+        built = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in (WEB / "dist" / "assets").glob("*.js") if f.stat().st_size < 600_000)
+        for name in ("ar.ts", "en.ts"):
+            keys = dict_keys(name)
+            self.assertGreater(len(keys), 150)
+            self.assertEqual([k for k in keys if k not in built], [], name)
+        script = Path(HUB, "bin", "build_ide.sh").read_text(encoding="utf-8")
+        self.assertIn("npm ci --prefer-offline --ignore-scripts", script)                    # تثبيت من ملف القفل، بلا سكربتات حزم
+        self.assertIn('if [ "${1:-}" = "--check" ]; then', script)
+        pkg = json.loads((WEB / "package.json").read_text(encoding="utf-8"))
+        lock = json.loads((WEB / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+        for group in ("dependencies", "devDependencies"):
+            for dep in pkg[group]:
+                got = lock["node_modules/" + dep]                                            # ملف القفل يثبّت كل حزمة بإصدارها وبصمتها
+                self.assertRegex(got["version"], r"^\d+\.\d+\.\d+$", dep)
+                self.assertTrue(got["integrity"].startswith("sha512-"), dep)
+        for name, got in lock.items():
+            if name and "resolved" in got:
+                self.assertTrue(got["resolved"].startswith("https://registry.npmjs.org/"), name)   # مصدر واحد معروف للحزم
 
 
 class IdeGitTerminal(unittest.TestCase):

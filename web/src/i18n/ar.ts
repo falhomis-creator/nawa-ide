@@ -11,7 +11,6 @@ export const ar = {
   'app.retry': 'إعادة المحاولة',
   'app.cancel': 'إلغاء',
   'app.ok': 'موافق',
-  'app.close': 'إغلاق',
   'app.refresh': 'تحديث',
   'app.error': 'تعذّر تنفيذ الطلب',
   'app.offline': 'تعذّر الوصول إلى الخادم المحلي',

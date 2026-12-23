@@ -105,7 +105,7 @@ export default function Verify({ root }: RegionProps) {
   };
 
   if (!specs) return <Busy text={t('app.loading')} />;
-  if (!specs.length) return <Empty title={t('verify.none')}>{error ? <p>{error}</p> : null}</Empty>;
+  if (!specs.length) return <Empty title={error ? t('drawer.verify') : t('verify.none')}>{error ? <p>{error}</p> : null}</Empty>;
   return (
     <div className="fill" style={{ display: 'flex', flexDirection: 'column' }}>
       <div className="verify-bar">

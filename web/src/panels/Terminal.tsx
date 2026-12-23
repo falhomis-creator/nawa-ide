@@ -232,7 +232,8 @@ export default function TerminalPanel({ root, active }: RegionProps) {
       setList((l) => [...(l ?? []), made]);
       setCurrent(made.id);
     } catch (e) {
-      toast('err', message(e, t('app.error')));
+      // 409 on create is the session limit: say it in the owner's language
+      toast('err', e instanceof ApiError && e.status === 409 ? t('term.limit') : message(e, t('app.error')));
     }
   }, [root, t]);
 

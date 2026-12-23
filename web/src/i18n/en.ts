@@ -12,7 +12,6 @@ export const en: Record<Key, string> = {
   'app.retry': 'Retry',
   'app.cancel': 'Cancel',
   'app.ok': 'OK',
-  'app.close': 'Close',
   'app.refresh': 'Refresh',
   'app.error': 'The request failed',
   'app.offline': 'The local server is unreachable',

@@ -11,6 +11,7 @@ import ast
 import asyncio
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -981,6 +982,73 @@ class Boundaries(unittest.TestCase):
             self.assertNotIn("shell=True", src, f.name)                                  # G-05
             self.assertNotIn("os.system", src, f.name)
             self.assertNotIn("print(", src, f.name)
+
+
+REAL_DIST = Path(HUB, "web", "dist")
+
+
+@unittest.skipUnless((REAL_DIST / "index.html").is_file(), "لا بناء في web/dist (شغّل bash bin/build_ide.sh)")
+class IdeBuild(unittest.TestCase):
+    """004 T092 — البناء الإنتاجي الحقيقي كما يخدمه المسار ‎/ide/‎: قراءة فقط، بلا شبكة، ولا يُعاد بناء شيء هنا."""
+
+    @classmethod
+    def setUpClass(cls):
+        from fastapi import FastAPI
+        cls.app = FastAPI()
+        cls.app.include_router(routes.build_router(lambda: [], None, PORT, web_dist=REAL_DIST))
+        cls.files = sorted(f for f in REAL_DIST.rglob("*") if f.is_file())
+
+    def stamp(self):
+        return [(str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in sorted(REAL_DIST.rglob("*"))]
+
+    def test_every_built_file_is_served_as_built(self):
+        before = self.stamp()
+        kinds = {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".html": "text/html", ".svg": "image/svg+xml"}
+        self.assertGreater(len(self.files), 20)
+        for f in self.files:
+            rel = f.relative_to(REAL_DIST).as_posix()
+            st, body, hdrs = asgi(self.app, "GET", "/ide/" + rel)
+            self.assertEqual((st, len(body), body == f.read_bytes()), (200, f.stat().st_size, True), rel)
+            self.assertIn(f.suffix, kinds, rel)                                           # لا نوع ملف غير متوقع في البناء (ولا ‎.map‎)
+            self.assertTrue(hdrs["content-type"].startswith(kinds[f.suffix]), (rel, hdrs["content-type"]))
+            self.assertEqual(hdrs["x-content-type-options"], "nosniff")
+            self.assertEqual(hdrs["cache-control"], "public, max-age=31536000, immutable" if rel.startswith("assets/") else "no-cache", rel)
+            if rel.startswith("assets/"):
+                self.assertRegex(f.name, r"-[A-Za-z0-9_-]{8}\.\w+$", rel)                  # اسم ببصمة المحتوى ⇒ تخزين دائم آمن
+        st, page, hdrs = asgi(self.app, "GET", "/ide/files/any/inner/path")
+        self.assertEqual((st, page), (200, (REAL_DIST / "index.html").read_bytes()))
+        self.assertNotIn("x-nawa-ide", hdrs)                                              # الواجهة نفسها لا صفحة الإرشاد
+        self.assertEqual(asgi(self.app, "GET", "/ide/", client="192.168.1.20")[0], 403)
+        self.assertEqual(self.stamp(), before)                                            # الفحص لا يكتب في البناء
+
+    def test_the_page_and_its_chunks_reference_only_what_was_built(self):
+        names = {f.name for f in self.files}
+        page = (REAL_DIST / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'(?:src|href)="([^"]+)"', page)
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertTrue(ref.startswith("/ide/") and (REAL_DIST / ref[len("/ide/"):]).is_file(), ref)
+        self.assertNotRegex(page, r"https?://")
+        self.assertIn('<html lang="ar" dir="rtl" data-theme="light">', page)
+        seen = 0
+        for f in self.files:
+            if f.suffix not in (".js", ".css"):
+                continue
+            text = f.read_text(encoding="utf-8", errors="replace")
+            for ref in set(re.findall(r"""["'(](?:\./|assets/|/ide/assets/)([\w.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|ttf))["')]""", text)):
+                self.assertIn(ref, names, (f.name, ref))                                  # لا قطعة تُطلب وليست في البناء
+                seen += 1
+            self.assertNotIn(HUB, text, f.name)                                           # لا مسار من القرص في الحزمة
+            self.assertNotIn("sourceMappingURL", text, f.name)
+        self.assertGreater(seen, 20)
+
+    def test_size_budget(self):
+        total = sum(f.stat().st_size for f in self.files)
+        self.assertLess(total, 9_000_000, total)                                          # اليوم نحو 5.2 ميغابايت؛ القفزة تستحق سؤالاً
+        entry = [f for f in self.files if f.parent.name == "assets" and f.name.startswith("index-") and f.suffix == ".js"]
+        self.assertLess(max(f.stat().st_size for f in entry), 400_000)                    # أول تحميل خفيف: Monaco و xterm قطع مؤجلة
+        heavy = sorted((f.stat().st_size, f.name.split("-")[0]) for f in self.files if f.stat().st_size > 300_000)
+        self.assertEqual([n for _, n in heavy], ["Terminal", "json.worker", "EditorArea"], heavy)
 
 
 if __name__ == "__main__":

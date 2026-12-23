@@ -7,17 +7,24 @@
 - FourPillars (003 T097): الركائز الأربع للمواصفة 003 في محادثة واحدة: مزامنة من الإضافة ← ‎@archive‎ و ‎@file‎ وذاكرة بمصدرها
   ← أداة MCP ← ضغط غير متلف وتراجع.
 - InlineEditFlow (004 T9): ‎Ctrl+K‎ على مشروع مسجَّل: اقتراح بلا أدوات ← قبول ← نقطة استرجاع ← استرجاع، والحراس وحارس اللوحة.
+- WorkspaceJourney (004 T090): ملف واحد عبر كل الركائز: فتح ← تعديل وحفظ بالبصمة ← بحث ← ترحيل والتزام ← طرفية تعرضه ← ‎@terminal‎
+  في دور ← ‎Ctrl+K‎ بنقطة استرجاع ← استرجاع.
+- SecurityMatrix (004 T091): مصفوفة واحدة: عبور المسار والروابط الرمزية والملفات الحساسة على كل مسار يأخذ مساراً، حارس اللوحة
+  (Host / Origin / الترويسة / عميل غير محلي) على كل مسارات IDE في تطبيق الخادم نفسه، تذاكر SSE و WebSocket، وحراس Git وحلقة handoff.
 - Boundaries: أحجام الملفات، اتجاه الاستيرادات، ربط الطقوم في البوابة، وخلو الفرع من الأسرار وملفات ‎data/‎.
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_e2e‎
 """
+import ast
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import unittest
+import unittest.mock
 import urllib.parse
 from pathlib import Path
 
@@ -31,6 +38,8 @@ import test_agent as ta  # noqa: E402
 import test_mcp as tm  # noqa: E402
 import test_speckit as ts  # noqa: E402
 import test_sync as tsy  # noqa: E402
+import test_terminal as tt  # noqa: E402
+import test_workspace as tw  # noqa: E402
 from agent import modes  # noqa: E402
 
 VERIFY_CMD = "python manage.py test ai_actions.tests.test_executor"       # أمر التحقق في قسم المهمة 2 من الـ fixture
@@ -361,6 +370,362 @@ class InlineEditFlow(ts.BridgeBase):
             self.assertEqual(st, 400, raw[:200])                                           # مركَّب فعلاً، والحارس الداخلي يطلب ‎root‎
 
 
+class IdeBase(ta.ChatBase):
+    """خلفية IDE كلها في تطبيق واحد كما يركّبها ‎server.py‎: مسارات ‎workspace/‎ ومسارات ‎agent/‎ وحقن ‎@terminal‎، على مستودع Git مؤقت."""
+
+    def setUp(self):
+        super().setUp()
+        from fastapi import FastAPI
+        from agent import routes as agent_routes
+        from workspace import routes as ws_routes, terminal
+        self.base = (self.dir / "ide").resolve()
+        self.ide = tw.make_project(self.base)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.ide)], check=True)
+        tw.git(self.ide, "config", "user.name", "t")
+        tw.git(self.ide, "config", "user.email", "t@x")
+        tw.git(self.ide, "add", "-A")
+        tw.git(self.ide, "commit", "-q", "-m", "initial")
+        self.root = str(self.ide)
+        self.looping = False
+        self.chat.save_settings({"api_tools_root": self.root})
+        self.wsr = ws_routes.build_router(lambda: [{"root": self.root, "label": "IDE", "source": "project"}], lambda real: self.looping, tw.PORT)
+        self.agr = agent_routes.build_router(self.chat, list_projects=lambda: [{"id": "ide", "name": "IDE", "path": self.root}], loop_running=lambda root: self.looping)
+        self.app = FastAPI()
+        self.app.include_router(self.wsr)
+        self.app.include_router(self.agr)
+        self.term = self.wsr.workspace.terminals
+        self.addCleanup(self.term.close_all)
+        self.chat.mentions.terminals = self.term                           # الحقن نفسه الذي في ‎server.py‎
+        grace = unittest.mock.patch.object(terminal, "CLOSE_GRACE", 0.4)
+        grace.start()
+        self.addCleanup(grace.stop)
+
+    def call(self, method, url, /, body=None, query=None, app=None, **kw):
+        headers = {**tw.HUB_HEADER, **kw.pop("headers", {})}
+        return tw.asgi(app or self.app, method, url, body, query, headers=headers, **kw)[:2]
+
+    def get(self, url, /, **query):
+        return self.call("GET", url, query={"root": self.root, **query})
+
+    def post(self, url, /, **body):
+        return self.call("POST", url, {"root": self.root, **body})
+
+    def sha(self, rel):
+        return hashlib.sha256((self.ide / rel).read_bytes()).hexdigest()
+
+    def sse(self, raw):
+        out = []
+        for chunk in raw.decode("utf-8").split("\n\n"):
+            rows = dict(r.split(": ", 1) for r in chunk.split("\n") if ": " in r and not r.startswith(":"))
+            if "event" in rows:
+                out.append((rows["event"], json.loads(rows["data"])))
+        return out
+
+    def python_session(self, code):
+        """جلسة طرفية تشغّل عملية Python صغيرة على القفّاز نفسه (لا صدفة المالك ولا أوامره) ⇒ الجلسة."""
+        from workspace import terminal
+        self.term.argv = [sys.executable, "-I", "-S", "-c", terminal.TRAMPOLINE, sys.executable, "-u", "-c", code]
+        st, info = self.post("/api/workspace/terminals", cols=100, rows=30)
+        self.assertEqual(st, 200, info)
+        return self.term.get(info["id"])
+
+    def wait_text(self, session, needle, timeout=8.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            out = session.snapshot().decode("utf-8", "replace")
+            if needle in out:
+                return out
+            time.sleep(0.02)
+        self.fail(f"لم يظهر {needle!r} في الطرفية")
+
+    def snapshot(self):
+        """كل ما تحت المجلد المؤقت لمشروع IDE وجواره (بلا ‎.git‎): لإثبات أن المرفوض لم يغيّر شيئاً."""
+        out = {}
+        for base, dirs, names in os.walk(self.base):
+            dirs[:] = [d for d in dirs if d != ".git" and not os.path.islink(os.path.join(base, d))]
+            for n in names + [d for d in os.listdir(base) if os.path.islink(os.path.join(base, d))]:
+                f = os.path.join(base, n)
+                out[os.path.relpath(f, self.base)] = os.readlink(f) if os.path.islink(f) else Path(f).read_bytes()
+        return out
+
+
+class WorkspaceJourney(IdeBase):
+    """FR-301 — ملف واحد يمرّ على الركائز كلها في تطبيق واحد."""
+    MARK = "NAWA_E2E_MARK_7"
+
+    def test_one_file_through_every_pillar(self):
+        rel, fp = "src/app.py", self.e.fp
+        outside = (self.base / "outside.txt").read_bytes()
+
+        # 1) فتح ثم تعديل وحفظ بفحص البصمة
+        st, f = self.get("/api/workspace/file", path=rel)
+        self.assertEqual((st, f["editable"], f["sha"]), (200, True, self.sha(rel)))
+        new = f["content"] + f"\n\ndef marker():\n    return '{self.MARK}'\n"
+        st, w = self.call("PUT", "/api/workspace/file", {"root": self.root, "path": rel, "content": new, "expect_sha": f["sha"]})
+        self.assertEqual((st, w["sha"], (self.ide / rel).read_text(encoding="utf-8")), (200, self.sha(rel), new))
+        st, stale = self.call("PUT", "/api/workspace/file", {"root": self.root, "path": rel, "content": "x\n", "expect_sha": f["sha"]})
+        self.assertEqual((st, stale["detail"]["conflict"], (self.ide / rel).read_text(encoding="utf-8")), (409, True, new))
+
+        # 2) البحث يجده بسطره
+        st, found = self.post("/api/workspace/search", query=self.MARK)
+        line = new.split("\n").index(f"    return '{self.MARK}'") + 1
+        self.assertEqual((st, [(x["path"], [m["line"] for m in x["matches"]]) for x in found["files"]]), (200, [(rel, [line])]))
+
+        # 3) Git يرحّله ويلتزم به
+        st, status = self.get("/api/workspace/git/status")
+        self.assertEqual((st, [c["path"] for c in status["unstaged"]], status["staged"]), (200, [rel], []))
+        st, status = self.post("/api/workspace/git/stage", paths=[rel])
+        self.assertEqual((st, [c["path"] for c in status["staged"]], status["unstaged"]), (200, [rel], []))
+        st, diff = self.get("/api/workspace/git/diff", path=rel, staged="1")
+        self.assertEqual((st, diff["new"]["content"], self.MARK in diff["diff"]), (200, new, True))
+        st, done = self.post("/api/workspace/git/commit", message="feat: marker")
+        self.assertEqual((st, done["commit"]["subject"], done["staged"], done["unstaged"]), (200, "feat: marker", [], []))
+        st, log = self.get("/api/workspace/git/log")
+        self.assertEqual([c["subject"] for c in log["commits"]], ["feat: marker", "initial"])
+
+        # 4) طرفية تعرضه (عملية Python صغيرة تقرأ الملف عند الطلب)
+        s = self.python_session("import sys\nprint('ready', flush=True)\nfor line in sys.stdin:\n    print(open('src/app.py', encoding='utf-8').read(), flush=True)\n    print('shown', flush=True)\n")
+        self.wait_text(s, "ready")
+        st, _ = self.call("POST", f"/api/workspace/terminals/{s.id}/input", {"data": "show\n"})
+        self.assertEqual(st, 200)
+        self.assertIn(f"return '{self.MARK}'", self.wait_text(s, "shown"))
+
+        # 5) ‎@terminal‎ يحقنه في دور
+        src, ref = self.account("openai", [fp.oa_text("فهمت")])
+        uid = self.conv()
+        j = self.send(uid, account=ref, model="m-a", text="اشرح ما في الطرفية @terminal")
+        self.assertIsNone(j.error)
+        sent = json.dumps(src.posts()[-1]["body"], ensure_ascii=False)
+        self.assertIn(f'<mention ref=\\"@terminal\\" kind=\\"terminal\\" id=\\"{s.id}\\"', sent)
+        self.assertIn(self.MARK, sent)
+        self.assertNotIn("\\u001b", sent)                                    # نص نظيف بلا تسلسلات هروب
+
+        # 6) ‎Ctrl+K‎ على السطر نفسه: اقتراح ⇒ قبول ⇒ نقطة ⇒ يظهر في Git ⇒ استرجاع
+        src2, ref2 = self.account("openai", [fp.oa_text(f"    return '{self.MARK}!'")])
+        ask = {"root": self.root, "path": rel, "expect_sha": w["sha"], "start_line": line, "end_line": line, "instruction": "أضف علامة تعجب", "account": ref2, "model": "m-a"}
+        st, raw = self.call("POST", "/api/agent/inline-edit", ask)
+        proposal = self.sse(raw)[-1]
+        self.assertEqual((st, proposal[0], proposal[1]["replacement"], (self.ide / rel).read_text(encoding="utf-8")), (200, "done", f"    return '{self.MARK}!'", new))
+        st, applied = self.call("POST", "/api/agent/inline-edit/apply", {**ask, "replacement": proposal[1]["replacement"]})
+        edited = new.replace(f"'{self.MARK}'", f"'{self.MARK}!'")
+        self.assertEqual((st, (self.ide / rel).read_text(encoding="utf-8"), applied["sha"]), (200, edited, self.sha(rel)))
+        st, status = self.get("/api/workspace/git/status")
+        self.assertEqual([c["path"] for c in status["unstaged"]], [rel])
+        st, cps = self.call("GET", "/api/agent/checkpoints", query={"root": self.root})
+        self.assertEqual([c["id"] for c in cps["items"]], [applied["checkpoint_id"]])
+        st, cdiff = self.call("GET", f"/api/agent/checkpoints/{applied['checkpoint_id']}/diff", query={"path": rel, "contents": "1"})
+        self.assertEqual((cdiff["files"][0]["old"], cdiff["files"][0]["new"]), (new, edited))          # ما يعرضه محرر الفروق
+        st, res = self.call("POST", f"/api/agent/checkpoints/{applied['checkpoint_id']}/restore", {})
+        self.assertEqual((st, res["restored"], (self.ide / rel).read_text(encoding="utf-8")), (200, [rel], new))
+        self.assertEqual(self.get("/api/workspace/git/status")[1]["unstaged"], [])
+
+        # 7) الطرفية تُغلق بلا عملية حية، ولا شيء خارج الجذر تغيّر
+        pid = s.proc.pid
+        st, closed = self.call("DELETE", f"/api/workspace/terminals/{s.id}")
+        self.assertEqual((st, closed["closed"]), (200, True))
+        end = time.time() + 6
+        while time.time() < end and tt.alive(pid):
+            time.sleep(0.03)
+        self.assertFalse(tt.alive(pid))
+        self.assertEqual((self.base / "outside.txt").read_bytes(), outside)
+
+
+class SecurityMatrix(IdeBase):
+    """FR-302 — مصفوفة الأمان الموحّدة لخلفية IDE. كل ما فيها على مشروع مؤقت، وكل حمولة فيها غير مؤذية حتى لو قُبلت."""
+    T = "/api/workspace/terminals"
+
+    def hostile(self):
+        return {"عبور للأعلى": "../outside.txt", "عبور من الداخل": "src/../../outside.txt", "مسار مطلق خارج الجذر": str(self.base / "outside.txt"),
+                "رابط رمزي إلى ملف خارج": "escape-link.txt", "عبر مجلد رمزي خارج": "escape-dir/outside.txt", "ملف حساس": ".env",
+                "داخل ‎.git‎": ".git/config", "بايت صفري": "a\x00b"}
+
+    # Git لا يتبع الروابط الرمزية في المسارات (فحص ‎workspace/git.py‎ معجمي): ترحيل رابط يرحّل كائن الرابط نفسه لا ما يشير إليه،
+    # ومسار عبر مجلد رمزي لا يطابق شيئاً، وإخراج ملف حساس من الفهرس لا يكشف محتواه. هذه الخلايا وحدها قد تُقبل، بلا أي أثر.
+    BENIGN = {("رابط رمزي إلى ملف خارج", "stage"), ("رابط رمزي إلى ملف خارج", "unstage"), ("رابط رمزي إلى ملف خارج", "discard"),
+              ("عبر مجلد رمزي خارج", "stage"), ("ملف حساس", "unstage")}
+
+    def path_routes(self, p):
+        """كل مسار يأخذ مساراً من العميل، بأقوى صيغة له (تأكيد صريح، كتابة بالقوة)."""
+        r, sha = self.root, "0" * 64
+        return [
+            ("GET", "/api/workspace/file", None, {"root": r, "path": p}),
+            ("GET", "/api/workspace/tree", None, {"root": r, "path": p}),
+            ("PUT", "/api/workspace/file", {"root": r, "path": p, "content": "changed\n", "force": True}, None),
+            ("PUT", "/api/workspace/file", {"root": r, "path": p, "content": "changed\n", "create": True}, None),
+            ("POST", "/api/workspace/fs/create", {"root": r, "path": p, "kind": "file"}, None),
+            ("POST", "/api/workspace/fs/rename", {"root": r, "from": p, "to": "moved.txt"}, None),
+            ("POST", "/api/workspace/fs/rename", {"root": r, "from": "README.md", "to": p}, None),
+            ("POST", "/api/workspace/fs/delete", {"root": r, "path": p, "confirm": True}, None),
+            ("GET", "/api/workspace/git/diff", None, {"root": r, "path": p}),
+            ("POST", "/api/workspace/git/stage", {"root": r, "paths": [p]}, None),
+            ("POST", "/api/workspace/git/unstage", {"root": r, "paths": [p]}, None),
+            ("POST", "/api/workspace/git/discard", {"root": r, "paths": [p], "confirm": True}, None),
+            ("POST", "/api/agent/inline-edit", {"root": r, "path": p, "expect_sha": sha, "start_line": 1, "end_line": 1, "instruction": "x"}, None),
+            ("POST", "/api/agent/inline-edit/apply", {"root": r, "path": p, "expect_sha": sha, "start_line": 1, "end_line": 1, "replacement": "changed"}, None),
+        ]
+
+    def test_paths_never_escape_and_secrets_never_leave(self):
+        self.inline_calls = []
+        self.agr.inline_edit._ask = lambda *a, **k: self.inline_calls.append(a) or ("x", False)
+        before, cells, accepted = self.snapshot(), 0, []
+        index = tw.git(self.ide, "ls-files", "-s").stdout
+        for name, p in self.hostile().items():
+            for method, url, body, query in self.path_routes(p):
+                st, data = self.call(method, url, body, query)
+                raw = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
+                if (name, url.rsplit("/", 1)[1]) in self.BENIGN:
+                    self.assertEqual((st, data["staged"], data["unstaged"]), (200, [], []), (name, method, url))
+                    accepted.append((name, url.rsplit("/", 1)[1]))
+                else:
+                    self.assertIn(st, (400, 403, 404, 409), (name, method, url, raw[:200]))            # رفض صريح: لا 200 ولا 500
+                self.assertNotIn(tw.SECRET.encode(), raw, (name, method, url))
+                cells += 1
+        self.assertEqual((cells, set(accepted)), (8 * 14, self.BENIGN))
+        self.assertEqual(tw.git(self.ide, "ls-files", "-s", "escape-link.txt").stdout[:6], b"120000")     # في الفهرس كائن رابط، لا محتوى ما وراءه
+        self.assertEqual(self.snapshot(), before)                                                      # لا بايت تغيّر داخل الجذر ولا خارجه
+        self.assertEqual(tw.git(self.ide, "ls-files", "-s").stdout, index)                              # ولا فهرس Git
+        self.assertEqual(self.inline_calls, [])                                                        # ولا نداء لمزوّد
+        # البحث لا يُخرج الملف الحساس ولا ما وراء الروابط الرمزية
+        for query in ("API_KEY", "outside"):
+            st, found = self.post("/api/workspace/search", query=query)
+            self.assertEqual((st, found["files"]), (200, []), query)
+        # والجذر نفسه من القائمة المسجلة فقط
+        for method, url, body, query in self.path_routes("README.md"):
+            target = {**(body or query), "root": str(self.base)}
+            st, data = self.call(method, url, target if body else None, None if body else target)
+            self.assertIn(st, (403, 404), (method, url, data))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_handoff_loop_and_a_running_turn_block_every_write(self):
+        head = tw.git(self.ide, "rev-parse", "HEAD").stdout
+        (self.ide / "src" / "app.py").write_text("changed = 1\n")
+        before = self.snapshot()
+        sha = self.sha("src/app.py")
+        writes = [
+            ("PUT", "/api/workspace/file", {"path": "src/app.py", "content": "x\n", "expect_sha": sha}),
+            ("POST", "/api/workspace/fs/create", {"path": "new.txt", "kind": "file"}),
+            ("POST", "/api/workspace/fs/rename", {"from": "README.md", "to": "R.md"}),
+            ("POST", "/api/workspace/fs/delete", {"path": "README.md", "confirm": True}),
+            ("POST", "/api/workspace/git/stage", {"paths": ["src/app.py"]}),
+            ("POST", "/api/workspace/git/unstage", {"all": True}),
+            ("POST", "/api/workspace/git/discard", {"paths": ["src/app.py"], "confirm": True}),
+            ("POST", "/api/workspace/git/commit", {"message": "x"}),
+            ("POST", "/api/agent/inline-edit", {"path": "src/app.py", "expect_sha": sha, "start_line": 1, "end_line": 1, "instruction": "x"}),
+            ("POST", "/api/agent/inline-edit/apply", {"path": "src/app.py", "expect_sha": sha, "start_line": 1, "end_line": 1, "replacement": "y = 2"}),
+        ]
+        self.looping = True                                                                            # OD-004.18
+        for method, url, body in writes:
+            st, data = self.call(method, url, {"root": self.root, **body})
+            self.assertEqual(st, 409, (method, url, data))
+        self.assertEqual(self.get("/api/workspace/file", path="src/app.py")[0], 200)                   # القراءة تبقى
+        self.assertEqual(self.get("/api/workspace/git/status")[0], 200)
+        self.looping = False
+        self.assertEqual((self.snapshot(), tw.git(self.ide, "rev-parse", "HEAD").stdout), (before, head))
+        # التراجع عن تغيير يحتاج تأكيداً صريحاً
+        st, data = self.post("/api/workspace/git/discard", paths=["src/app.py"])
+        self.assertEqual((st, data["detail"]["needs_confirm"], self.snapshot()), (409, True, before))
+        # دور يولّد على المجلد نفسه: تطبيق ‎Ctrl+K‎ ينتظر
+        self.chat.jobs["busy"] = ta.SimpleNamespace(done=False, tools_root=self.root)
+        st, data = self.call("POST", "/api/agent/inline-edit/apply", {"root": self.root, **writes[-1][2]})
+        self.chat.jobs.pop("busy")
+        self.assertEqual((st, self.snapshot()), (409, before))
+
+    def test_git_surface_has_no_network_or_history_rewriting_verb(self):
+        import server
+        verbs = sorted(r.path.rsplit("/", 1)[1] for r in self.flat(server.app.routes) if getattr(r, "path", "").startswith("/api/workspace/git/"))
+        self.assertEqual(verbs, ["branches", "commit", "diff", "discard", "log", "stage", "status", "unstage"])
+        head = tw.git(self.ide, "rev-parse", "HEAD").stdout
+        st, data = self.post("/api/workspace/git/commit", message="--amend")                           # رسالة تشبه خياراً: لا مرحلي ⇒ لا التزام
+        self.assertEqual((st, tw.git(self.ide, "rev-parse", "HEAD").stdout), (409, head), data)
+        (self.ide / "loose.txt").write_text("جديد\n", encoding="utf-8")
+        for bad in ("-A", "--all", "--", "-p", ":(top)", ":/", "*"):
+            for verb in ("stage", "unstage"):
+                st, data = self.post(f"/api/workspace/git/{verb}", paths=[bad])
+                self.assertIn(st, (200, 400, 403, 404, 409), (bad, data))
+                if st == 200:                                                                          # المسار حرفي: لا خيار ولا pathspec سحري ⇒ لا شيء يطابقه
+                    self.assertEqual((data["staged"], [c["path"] for c in data["untracked"]]), ([], ["loose.txt"]), (verb, bad))
+        self.assertEqual(tw.git(self.ide, "diff", "--cached", "--name-only").stdout, b"")
+        self.assertEqual(tw.git(self.ide, "ls-files", "--others", "--exclude-standard").stdout.split(), [b"loose.txt"])
+
+    @staticmethod
+    def flat(routes):
+        """مسارات التطبيق مسطّحة، سواء أبقى FastAPI الموجِّهات المضمَّنة متداخلة أم نسخ مساراتها."""
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            if inner is not None:
+                yield from SecurityMatrix.flat(inner.routes)
+            else:
+                yield r
+
+    @classmethod
+    def ide_routes(cls, server):
+        out = []
+        for r in cls.flat(server.app.routes):
+            url = getattr(r, "path", "")
+            if url.startswith(("/api/workspace", "/ide", "/api/agent/inline-edit")):
+                for m in sorted(getattr(r, "methods", None) or [""]):
+                    if m not in ("HEAD", "OPTIONS"):
+                        out.append((m, re.sub(r"\{[^}]+\}", "x", url), url))
+        return out
+
+    def test_every_ide_route_on_the_server_app_is_guarded(self):
+        """حارس اللوحة على التطبيق الحقيقي، لكل مسار من مسارات IDE آلياً (مسار يُضاف لاحقاً يدخل المصفوفة وحده).
+        كل طلب هنا يخالف حارساً واحداً فيُرفض قبل أي منطق، وجسمه فارغ."""
+        import server
+        self.assertNotEqual(os.path.realpath(server.DATA_DIR), os.path.realpath(os.path.join(HUB, "data")))
+        host, hub = f"127.0.0.1:{server.PORT}", dict(tw.HUB_HEADER)
+        routes = self.ide_routes(server)
+        self.assertGreaterEqual(len(routes), 30)
+        self.assertEqual(sorted(raw for _, _, raw in routes if raw.startswith("/api/agent/")), ["/api/agent/inline-edit", "/api/agent/inline-edit/apply"])
+        http = [r for r in routes if r[0]]
+        for method, url, raw in http:
+            call = lambda **kw: tw.asgi(server.app, method, url, {} if method != "GET" else None, **{"host": host, "headers": hub, **kw})[0]  # noqa: E731
+            self.assertEqual(call(host="evil.example"), 403, (method, raw, "Host"))
+            self.assertEqual(call(host=f"attacker.test:{server.PORT}"), 403, (method, raw, "DNS rebinding"))
+            if method != "GET":
+                self.assertEqual(call(headers={}), 403, (method, raw, "بلا X-Claude-Hub"))
+                self.assertEqual(call(headers={**hub, "origin": "https://evil.example"}), 403, (method, raw, "Origin"))
+                self.assertEqual(call(headers={**hub, "origin": "null"}), 403, (method, raw, "Origin null"))
+            if not raw.startswith("/api/agent/"):
+                self.assertEqual(call(client="192.168.1.20"), 403, (method, raw, "عميل غير محلي"))        # ‎workspace/‎ يفحص العميل بنفسه
+                self.assertEqual(call(client="10.0.0.5", headers={**hub, "x-forwarded-for": "127.0.0.1"}), 403, (method, raw, "ترويسة وسيط لا تُصدَّق"))
+        ws = [r for r in routes if not r[0]]
+        self.assertEqual([raw for _, _, raw in ws], ["/api/workspace/terminals/{sid}/ws"])
+        for kw in (dict(origin="https://evil.example"), dict(origin=None), dict(origin="null"), dict(host="evil.example"), dict(client="192.168.1.20")):
+            sent = tt.ws_asgi(server.app, ws[0][1], "ticket=" + "A" * 43, **{"origin": f"http://{host}", "host": host, **kw})
+            self.assertEqual([(m["type"], m.get("code")) for m in sent], [("websocket.close", 1008)], kw)
+
+    def test_terminal_transports_need_a_fresh_ticket_and_take_no_command(self):
+        s, other = self.python_session(tt.ECHO), self.python_session(tt.ECHO)
+        self.wait_text(s, "ready")
+        tickets = self.wsr.tickets
+        used = tickets.issue(s.id)
+        self.assertTrue(tickets.redeem(used, s.id))
+        poison = [b"SHOULD-NOT-ARRIVE\n", {"type": "input", "data": "SHOULD-NOT-ARRIVE\n"}]
+        for name, ticket in (("بلا تذكرة", ""), ("مستعملة", used), ("لجلسة أخرى", tickets.issue(other.id)), ("مختلَقة", "A" * 43)):
+            st, _ = self.call("GET", f"{self.T}/{s.id}/stream", query={"ticket": ticket})
+            self.assertEqual(st, 403, name)
+            sent = tt.ws_asgi(self.app, f"{self.T}/{s.id}/ws", "ticket=" + ticket if ticket else "", incoming=poison)
+            self.assertEqual([(m["type"], m.get("code")) for m in sent], [("websocket.close", 1008)], name)
+        good = tickets.issue(s.id)
+        for kw in (dict(origin="https://evil.example"), dict(origin=None), dict(host="evil.example"), dict(client="192.168.1.20")):
+            sent = tt.ws_asgi(self.app, f"{self.T}/{s.id}/ws", "ticket=" + good, incoming=poison, **kw)
+            self.assertEqual([(m["type"], m.get("code")) for m in sent], [("websocket.close", 1008)], kw)
+        st, _ = self.call("GET", f"{self.T}/{s.id}/stream", query={"ticket": good}, headers={"origin": "https://evil.example"})
+        self.assertEqual(st, 403)
+        time.sleep(0.2)
+        self.assertNotIn("SHOULD-NOT-ARRIVE", s.snapshot().decode("utf-8", "replace"))                  # لا بايت وصل الجلسة من مرفوض
+        self.assertEqual((s.subs, s.exit_code), ([], None))
+        # إنشاء الجلسة لا يأخذ أمراً ولا صدفة ولا مجلداً من العميل (حمولة غير مؤذية: مجرد علامة)
+        argv = list(self.term.argv)
+        st, info = self.post("/api/workspace/terminals", cols=80, rows=24, command="echo SHOULD-NOT-RUN", shell="/bin/false", argv=["false"], cwd="/tmp", env={"X": "1"})
+        made = self.term.get(info["id"])
+        self.assertEqual((st, self.term.argv, made.root), (200, argv, self.root))
+        self.assertNotIn("SHOULD-NOT-RUN", self.wait_text(made, "ready"))
+        st, _ = self.call("POST", self.T, {"root": str(self.base), "cols": 80, "rows": 24})
+        self.assertIn(st, (403, 404))                                                                  # جذر غير مسجَّل: لا طرفية
+
+
 class Boundaries(unittest.TestCase):
     """T072 / T073 — حراس المواصفة G-02 و G-03 و G-10 والأسرار، آلياً."""
 
@@ -416,6 +781,54 @@ class Boundaries(unittest.TestCase):
         run = Path(HUB, "agent", "speckit_run.py").read_text(encoding="utf-8")
         self.assertNotIn("subprocess", run)                                # بث التحقق على المنفّذ نفسه: ‎ProjectTools.run_command‎
         self.assertIn("on_output=job.push", run)
+
+    def test_ide_modules_stay_small_and_the_server_only_mounts_them(self):
+        """004 T093 — لا ملف واحد يبتلع المواصفة: حزم الخلفية وملفات الواجهة كلها دون حدّها، و ‎server.py‎ يركّب ولا ينفّذ."""
+        for f in sorted(Path(HUB, "workspace").glob("*.py")) + [Path(HUB, "agent", "inline_edit.py"), Path(HUB, "agent", "routes.py")]:
+            self.assertLessEqual(len(f.read_text(encoding="utf-8").splitlines()), 600, f.name)
+        web = [f for f in Path(HUB, "web", "src").rglob("*") if f.suffix in (".ts", ".tsx")]
+        self.assertGreaterEqual(len(web), 20)
+        for f in web:
+            self.assertLessEqual(len(f.read_text(encoding="utf-8").splitlines()), 450, f.name)
+        self.assertLessEqual(self.lines("project_tools.py"), 1000)
+        server = Path(HUB, "server.py").read_text(encoding="utf-8")
+        self.assertEqual(len([ln for ln in server.splitlines() if "workspace" in ln or "_ws_router" in ln]), 5)          # استيراد، تركيب، حقن، وفرع الحارس
+        for word in ("openpty", "ripgrep", "inline_edit", "inline-edit", "/ide"):
+            self.assertNotIn(word, server.replace("window.location.href='/ide/'", ""), word)            # منطق IDE كله في حزمه
+        self.assertEqual(ta.imported_names(Path(HUB, "agent", "inline_edit.py"), "workspace") | ta.imported_names(Path(HUB, "agent", "inline_edit.py"), "chat_module"), set())
+
+    def test_tests_and_builds_never_touch_live_state(self):
+        """004 T093 — الاختبارات على مجلدات مؤقتة، والبناء والحزم خارج المستودع، والمنفذان الحيّان لا يُفتحان في أي طقم."""
+        tracked = self.git("ls-files").split()
+        self.assertFalse([n for n in tracked if re.match(r"web/(dist|node_modules)/", n)])
+        self.assertEqual(self.git("check-ignore", "web/dist/index.html", "web/node_modules/x/package.json").split(), ["web/dist/index.html", "web/node_modules/x/package.json"])
+        self.assertTrue([n for n in tracked if n == "web/package-lock.json"])
+        # استيراد ‎server‎ يفتح مجلد بياناته: كل اختبار يستورده يضبط المجلد المؤقت أولاً (عند تحميل ملفه، أو من صنف أساسه
+        # ‎ChatBase‎، أو بنداء ‎chat_env()‎ قبله في الدالة نفسها). هذا الفحص ثابت: لا يستورد ‎server‎ هو نفسه.
+        safe_bases, loose = {"ChatBase"}, []
+        trees = {f.name: ast.parse(f.read_text(encoding="utf-8")) for f in sorted(Path(HERE).glob("test_*.py"))}
+        for _ in range(4):                                                                             # أصناف ترث من أصناف آمنة (عبر الملفات)
+            for tree in trees.values():
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ClassDef) and {getattr(b, "attr", getattr(b, "id", "")) for b in node.bases} & safe_bases:
+                        safe_bases.add(node.name)
+        for name, tree in trees.items():
+            if any(isinstance(n, ast.Assign) and "CLAUDE_HUB_DATA" in ast.unparse(n.targets[0]) for n in tree.body):
+                continue                                                                               # الملف يضبط بيئته عند تحميله
+            for cls in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
+                for fn in [n for n in ast.walk(cls) if isinstance(n, ast.FunctionDef)]:
+                    lines = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Import) and any(a.name == "server" for a in n.names)]
+                    env = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("chat_env")]
+                    if lines and cls.name not in safe_bases and not (env and min(env) < min(lines)):
+                        loose.append(f"{name}:{cls.name}.{fn.name}")
+            loose += [f"{name}:{n.lineno}" for n in tree.body if isinstance(n, ast.Import) and any(a.name == "server" for a in n.names)]
+        self.assertEqual(loose, [])
+        self.assertGreaterEqual(len(safe_bases), 10)
+        for name in ("test_workspace.py", "test_terminal.py", "test_e2e.py", "test_ui.py"):
+            src = Path(HERE, name).read_text(encoding="utf-8")
+            for port in ("4321", "4400"):
+                self.assertNotRegex(src, rf"(?:127\.0\.0\.1|localhost):{port}\b", (name, port))        # لا اتصال باللوحة الحية ولا بالمعاينة
+            self.assertNotRegex(src, r"expanduser\(|Path\.home\(\)", name)                    # ولا قراءة من مجلد المالك
 
     def test_new_suites_are_wired_into_the_gate(self):
         sh = Path(HERE, "run_tests.sh").read_text(encoding="utf-8")

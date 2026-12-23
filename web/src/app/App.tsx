@@ -104,9 +104,11 @@ function StatusBar() {
   const root = useStore((s) => s.root);
   const branch = useStore((s) => s.branch);
   const cursor = useStore((s) => s.cursor);
+  const plain = useStore((s) => s.roots.some((r) => r.root === s.root && r.exists && !r.repo));
   return (
     <footer className="status">
       {root ? <span className="item mono ltr clip" title={root}>{root}</span> : null}
+      {plain && !branch ? <span className="item">{t('status.noRepo')}</span> : null}
       {branch ? (
         <span className="item">
           <Icon name="git" small />
