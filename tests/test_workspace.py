@@ -35,7 +35,7 @@ PORT = 4398
 HUB_HEADER = {"x-claude-hub": "1"}
 
 
-def asgi(app, method, path, body=None, query=None, headers=None, client="127.0.0.1", host=f"127.0.0.1:{PORT}"):
+def asgi(app, method, path, body=None, query=None, headers=None, client="127.0.0.1", host=f"127.0.0.1:{PORT}", timeout=60.0):
     """طلب HTTP واحد على تطبيق ASGI بلا مقبس ⇒ (الحالة، الجسم محلَّلاً إن كان JSON، ترويسات الرد)."""
     raw = b"" if body is None else (body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8"))
     qs = urllib.parse.urlencode(query or {}) if not isinstance(query, str) else query
@@ -60,7 +60,7 @@ def asgi(app, method, path, body=None, query=None, headers=None, client="127.0.0
                 out["status"], out["headers"] = msg["status"], {k.decode().lower(): v.decode() for k, v in msg["headers"]}
             elif msg["type"] == "http.response.body":
                 out["body"] += msg.get("body", b"")
-        await app(scope, receive, send)
+        await asyncio.wait_for(app(scope, receive, send), timeout)           # رد لا ينتهي (بث عالق) يُفشل الاختبار ولا يعلّقه
     asyncio.run(run())
     data = out["body"]
     if out["headers"].get("content-type", "").startswith("application/json"):

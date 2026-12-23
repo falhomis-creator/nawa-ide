@@ -502,6 +502,11 @@ class LocalGuard:
             if problem:
                 await JSONResponse({"detail": problem}, status_code=403)(scope, receive, send)
                 return
+        elif scope["type"] == "websocket":                   # ترقية WebSocket (طرفية 004): Host محلي و Origin حاضر ومطابق، والتذكرة في مسارها
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            if headers.get("host", "").lower() not in self.hosts or (headers.get("origin") or "").lower() not in self.origins:
+                await send({"type": "websocket.close", "code": 1008})
+                return
         await self.app(scope, receive, send)
 
 

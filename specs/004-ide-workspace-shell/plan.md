@@ -83,6 +83,7 @@ _chat_router.chat.mentions.terminals = _ws_router.workspace.terminals      # @te
 - `Manager`: `create(root, cols, rows, title)` · `list()` · `get(id)` · `write(id, data)` · `resize(id, cols, rows)` (`TIOCSWINSZ`) · `signal(id, name)` (لمجموعة عمليات الواجهة عبر `tcgetpgrp` ثم مجموعة الجلسة) · `close(id)` (`HUP` ثم `KILL` بعد مهلة) · `subscribe(id, callback) ⇒ (snapshot, unsubscribe)` · `sweep(now)` (الخمول والمنتهية) · `close_all()` عند الخروج.
 - النقلان في `routes.py`: WebSocket (`accept` بعد `guard.check`، لقطة المخزن أولاً، مخرج بإطارات ثنائية، تحكم JSON نصي: `input` / `resize` / `signal`، وإطار ثنائي من العميل = إدخال). SSE: `GET …/stream` بأحداث `snapshot` / `output` (base64) / `exit`، مع `POST …/input|resize|signal`.
 - `guard.py`: `Tickets` (قاموس `رمز ⇒ (جلسة، انتهاء)` بقفل؛ `issue` و `redeem` بمقارنة ثابتة الزمن وحذف عند أول استعمال) · `check_ws(scope, port, tickets, session_id)` ⇒ سبب الرفض أو `None`.
+- كما نُفّذ: كل مسارات `/api/workspace/*` تحمل الاعتماد `only_local` (عميل محلي فقط، ولو رُبط الخادم على واجهة الشبكة). بث SSE يطلب التذكرة نفسها (`EventSource` لا يرسل ترويسات)، و `GET …/buffer` يطلب `X-Claude-Hub`. التذكرة تُستهلك آخر الفحوص فلا يحرقها طلب رُفض لأصله. الإغلاق يقتل كل عمليات جلسة الطرفية (من `/proc` بمعرّف الجلسة) لا مجموعة الصدفة وحدها.
 - نص الإشارة: `Manager.mention(value, root, lines)` ⇒ `{"id", "title", "text", "lines", "truncated", "selection": bool}`؛ تنظيف ANSI/OSC بتعبير نمطي، معالجة `\r` و `\b` تقريبياً، وحجب أشكال المفاتيح المعروفة.
 
 ### 4.5 `@terminal` وبث التحقق — المهمة 5

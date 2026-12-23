@@ -328,7 +328,7 @@ class Boundaries(unittest.TestCase):
         body = sh[sh.index("s_nawa_python() {"):]
         body = body[:body.index("\n}")]
         for suite in ("test_providers", "test_chat", "test_agent", "test_think_split", "test_speckit", "test_ui", "test_e2e",
-                      "test_context", "test_loop", "test_compaction", "test_mcp", "test_sync", "test_workspace"):
+                      "test_context", "test_loop", "test_compaction", "test_mcp", "test_sync", "test_workspace", "test_terminal"):
             self.assertRegex(body, rf"\b{suite}\b", suite)
 
     def test_handoff_tool_is_untouched_by_the_spec(self):

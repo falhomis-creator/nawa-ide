@@ -300,6 +300,52 @@ class Served(ta.ChatBase):
             self.assertEqual(call(app, "POST", path, "{}")[0], 403, path)
         self.assertFalse(os.path.exists("/tmp/nawa-guard-probe.txt"))
 
+    def test_websocket_upgrades_pass_the_guard_only_from_the_dashboard_origin(self):
+        """004 T4 — فرع ‎websocket‎ في ‎LocalGuard‎: ‎Host‎ محلي و ‎Origin‎ حاضر ومطابق، ثم تذكرة المسار. قبل ذلك كانت الترقية تمرّ بلا فحص."""
+        import asyncio
+        import server
+        from workspace import guard as wguard
+        app = self.app()
+        host = f"127.0.0.1:{server.PORT}"
+
+        def upgrade(guarded, path="/api/workspace/terminals/nope/ws", origin=f"http://{host}", hostname=host, query=b""):
+            sent, reached = [], []
+
+            async def inner(scope, receive, send):
+                reached.append(scope["path"])
+                await send({"type": "websocket.close", "code": 4000})
+            scope = {"type": "websocket", "asgi": {"version": "3.0"}, "http_version": "1.1", "scheme": "ws", "path": path, "raw_path": path.encode(),
+                     "query_string": query, "root_path": "", "client": ("127.0.0.1", 1), "server": ("127.0.0.1", server.PORT), "subprotocols": [],
+                     "headers": [(b"host", hostname.encode())] + ([(b"origin", origin.encode())] if origin is not None else [])}
+
+            async def run():
+                q = asyncio.Queue()
+                await q.put({"type": "websocket.connect"})
+
+                async def send(msg):
+                    sent.append(msg)
+                await asyncio.wait_for((server.LocalGuard(inner) if guarded == "unit" else app)(scope, q.get, send), 10)
+            asyncio.run(run())
+            return sent, reached
+        self.assertEqual(upgrade("unit"), ([{"type": "websocket.close", "code": 4000}], ["/api/workspace/terminals/nope/ws"]))       # الأصل المطابق يمرّ
+        for kw in (dict(origin=None), dict(origin="https://evil.example"), dict(origin="null"), dict(origin=f"http://127.0.0.1:{server.PORT + 1}"),
+                   dict(hostname="evil.example"), dict(hostname=f"attacker.test:{server.PORT}"), dict(path="/any/other/path", origin=None)):
+            self.assertEqual(upgrade("unit", **kw), ([{"type": "websocket.close", "code": 1008}], []), kw)                   # لا يصل التطبيق أصلاً
+        sent, _ = upgrade("app")                                                             # على التطبيق كله: مرّ الحارس فرفضه مسار الطرفية (لا تذكرة)
+        self.assertEqual([m["type"] for m in sent], ["websocket.close"])
+        self.assertEqual(self.e.tc.call(app, "POST", "/api/workspace/terminals", "{}")[0], 403)                         # إنشاء جلسة بلا الترويسة
+        self.assertEqual(self.e.tc.call(app, "POST", "/api/workspace/terminals", '{"root": "/"}', headers=[("x-claude-hub", "1")])[0], 404)
+        self.assertEqual(self.e.tc.call(app, "POST", "/api/workspace/terminals/nope/ticket", "{}")[0], 403)             # التذكرة تُطلب بالترويسة
+        self.assertEqual(self.e.tc.call(app, "POST", "/api/workspace/terminals/nope/ticket", "{}", headers=[("x-claude-hub", "1")])[0], 404)
+        self.assertEqual(self.e.tc.call(app, "POST", "/api/workspace/terminals/nope/ticket", "{}", headers=[("x-claude-hub", "1"), ("origin", "https://evil.example")])[0], 403)
+        self.assertEqual(self.e.tc.call(app, "GET", "/api/workspace/terminals/nope/stream", query="ticket=x")[0], 403)
+        self.assertTrue(wguard.local_hosts(server.PORT) == server.LocalGuard(None).hosts)                                # قائمة واحدة للمضيفين في الطبقتين
+        start = Path(HUB, "start.sh").read_text(encoding="utf-8")
+        self.assertIn("websockets", Path(HUB, "requirements.txt").read_text(encoding="utf-8"))
+        step = start[start.index("import websockets"):]
+        self.assertIn("|| echo", step[:step.index("\nfi\n")])                                                           # خطوة غير قاتلة (OD-004.9)
+        self.assertIn("grep -v '^websockets' requirements.txt", start)
+
     def test_config_feeds_the_mode_picker(self):
         import json
         st, body = self.get("/api/agent/config")

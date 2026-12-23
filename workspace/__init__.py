@@ -4,6 +4,8 @@
 - ‎files.py‎    الشجرة الكسولة، القراءة، الكتابة بفحص تعارض، الإنشاء وإعادة التسمية والحذف.
 - ‎search.py‎   بحث نصي بمحرّكين (‎ripgrep‎ وبديل قياسي) وشكل نتيجة واحد.
 - ‎git.py‎      الحالة والفرق والسجل والفروع، ثم الترحيل والتراجع والالتزام بطلب صريح.
+- ‎terminal.py‎ جلسات PTY حقيقية بمخزن حلقي ومشتركين وحدود وكنس.
+- ‎guard.py‎    العميل المحلي، تذاكر نقل الطرفية، وفحص ترقية WebSocket.
 - ‎routes.py‎   مسارات ‎/api/workspace/*‎.
 
 حزمة طرفية: تعتمد على ‎project_tools.py‎ وحده (حراس المسارات والعمليات)، ولا تستورد ‎chat_module‎ ولا ‎server‎ ولا ‎agent/‎
@@ -17,6 +19,7 @@ from .files import Files
 from .git import Git
 from .roots import Roots, WorkspaceError
 from .search import Search
+from .terminal import Manager
 
 __all__ = ["Workspace", "WorkspaceError"]
 
@@ -29,3 +32,4 @@ class Workspace:
         self.files = Files(self.roots)
         self.search = Search(self.roots)
         self.git = Git(self.roots, self.files)
+        self.terminals = Manager(self.roots)

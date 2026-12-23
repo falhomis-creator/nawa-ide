@@ -119,16 +119,16 @@
 - `.venv/bin/python -W ignore -m unittest tests.test_terminal`
 - `.venv/bin/python -W ignore -m unittest tests.test_ui tests.test_workspace`
 
-- [ ] T030 `Session`: `openpty` و `Popen` والقفّاز والخيط القارئ والمخزن الحلقي
-- [ ] T031 الإدخال وتغيير الحجم والإشارة والإغلاق بقتل مجموعة العمليات
-- [ ] T032 `Manager`: الحدود، القائمة، الاشتراك وفصل البطيء، الكنس، `close_all`
-- [ ] T033 البيئة المنزوعة الأسرار واختيار الصدفة
-- [ ] T034 `workspace/guard.py`: التذاكر (مرة واحدة، 30 ثانية، مربوطة بالجلسة) وفحص نطاق `websocket`
-- [ ] T035 مسارات الجلسات: إنشاء، قائمة، إغلاق، إدخال، حجم، إشارة، تذكرة، مخزن
-- [ ] T036 نقل WebSocket ونقل SSE على المدير نفسه
-- [ ] T037 فرع `websocket` في `LocalGuard`، و `websockets` في `requirements.txt` وخطوة `start.sh` غير القاتلة
-- [ ] T038 اختبارات PTY والمدير (بعمليات Python لا صدفة المالك)
-- [ ] T039 اختبارات الحراسة والنقلين، وربط `test_terminal` في `tests/run_tests.sh`
+- [x] T030 `Session`: `openpty` و `Popen` والقفّاز والخيط القارئ والمخزن الحلقي
+- [x] T031 الإدخال وتغيير الحجم والإشارة والإغلاق بقتل مجموعة العمليات
+- [x] T032 `Manager`: الحدود، القائمة، الاشتراك وفصل البطيء، الكنس، `close_all`
+- [x] T033 البيئة المنزوعة الأسرار واختيار الصدفة
+- [x] T034 `workspace/guard.py`: التذاكر (مرة واحدة، 30 ثانية، مربوطة بالجلسة) وفحص نطاق `websocket`
+- [x] T035 مسارات الجلسات: إنشاء، قائمة، إغلاق، إدخال، حجم، إشارة، تذكرة، مخزن
+- [x] T036 نقل WebSocket ونقل SSE على المدير نفسه
+- [x] T037 فرع `websocket` في `LocalGuard`، و `websockets` في `requirements.txt` وخطوة `start.sh` غير القاتلة
+- [x] T038 اختبارات PTY والمدير (بعمليات Python لا صدفة المالك)
+- [x] T039 اختبارات الحراسة والنقلين، وربط `test_terminal` في `tests/run_tests.sh`
 
 ---
 

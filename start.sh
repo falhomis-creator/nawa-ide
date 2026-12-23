@@ -38,10 +38,27 @@ if [[ ! -x .venv/bin/python ]]; then
 fi
 if ! .venv/bin/python -c 'import fastapi, uvicorn, anthropic' >/dev/null 2>&1; then
   echo "claude-hub: installing requirements (fastapi, uvicorn, anthropic) ..."
+  core_req="$(mktemp)"                       # الأساسيات وحدها: websockets اختيارية وتُثبَّت في الخطوة التالية
+  grep -v '^websockets' requirements.txt > "$core_req"
   if .venv/bin/python -m pip --version >/dev/null 2>&1; then
-    .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt
+    .venv/bin/python -m pip install -q --disable-pip-version-check -r "$core_req"
   else
-    uv pip install -q --python .venv/bin/python -r requirements.txt
+    uv pip install -q --python .venv/bin/python -r "$core_req"
+  fi
+  rm -f "$core_req"
+fi
+# websockets: نقل الطرفية الأساسي (مواصفة 004). خطوة غير قاتلة: غيابها أو غياب الشبكة لا يمنع التشغيل، والطرفية تعمل بنقل SSE.
+if ! .venv/bin/python -c 'import websockets' >/dev/null 2>&1; then
+  echo "claude-hub: installing websockets (terminal transport) ..."
+  ws_req="$(grep -m1 '^websockets' requirements.txt || echo websockets)"
+  if .venv/bin/python -m pip --version >/dev/null 2>&1; then
+    .venv/bin/python -m pip install -q --disable-pip-version-check "$ws_req" \
+      || echo "claude-hub: websockets not installed; the terminal will use its SSE fallback" >&2
+  elif command -v uv >/dev/null 2>&1; then
+    uv pip install -q --python .venv/bin/python "$ws_req" \
+      || echo "claude-hub: websockets not installed; the terminal will use its SSE fallback" >&2
+  else
+    echo "claude-hub: websockets not installed (no pip or uv); the terminal will use its SSE fallback" >&2
   fi
 fi
 
