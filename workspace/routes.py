@@ -67,4 +67,11 @@ def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str
         b = await body_of(request)
         return await run(ws.files.delete, b.get("root"), b.get("path"), b.get("recursive") is True, b.get("confirm") is True)
 
+    # ── البحث ───────────────────────────────────────────────────────────────────────────────────────
+    @router.post("/api/workspace/search")
+    async def search(request: Request):
+        b = await body_of(request)
+        return await run(ws.search.search, b.get("root"), b.get("query"), b.get("regex") is True, b.get("case") is True, b.get("word") is True,
+                         b.get("include"), b.get("exclude"), b.get("context"), b.get("limit"), b.get("path") or ".", b.get("engine"))
+
     return router

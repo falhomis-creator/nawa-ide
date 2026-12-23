@@ -1,6 +1,7 @@
 """المواصفة 004 — خلفية مساحة العمل (‎workspace/‎)، offline كله: مشروع مؤقت، مستودع Git مؤقت، ونداءات ASGI مباشرة.
 
 - Roots / Tree / ReadWrite / FsOps: FR-101…105 (AC-1.1…1.3).   PathMatrix: مصفوفة المسارات على كل مسار.   LoopGuard: FR-110.
+- SearchPython / SearchRg / SearchParity: FR-106 و FR-107 (AC-1.4): المحرّك القياسي، محرّك ‎rg‎ بسكربت وهمي، والتطابق مع ‎rg‎ حقيقي إن وُجد.
 - Boundaries: اتجاه الاعتماد (G-03) وغياب ‎shell=True‎ (G-05).
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_workspace‎
@@ -25,7 +26,7 @@ for p in (HERE, HUB):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from workspace import WorkspaceError, files, routes  # noqa: E402
+from workspace import WorkspaceError, files, routes, search  # noqa: E402
 
 SECRET = "sk-test-WORKSPACE-SECRET-0000"
 PORT = 4398
@@ -371,6 +372,233 @@ class LoopGuard(Base):
         self.assertEqual(router.workspace.files.tree(self.root)["path"], ".")
         with self.assertRaises(WorkspaceError):
             router.workspace.files.read(str(self.other), "x")
+
+
+def search_project(p: Path) -> None:
+    (p / "src" / "long.txt").write_text("x" * 600 + " needle " + "y" * 300 + "\nNeedle again needle\n", encoding="utf-8")
+    (p / "src" / "ar.txt").write_text("سطر عربي فيه مرحبا ثم مرحبا\nword words sword\n", encoding="utf-8")
+    (p / ".github").mkdir()
+    (p / ".github" / "ci.yml").write_text("name: needle\n", encoding="utf-8")
+    (p / "conf").mkdir()
+    (p / "conf" / "secrets.json").write_text('{"needle": "%s"}' % SECRET, encoding="utf-8")
+    (p / ".env.example").write_text("needle=1\n", encoding="utf-8")
+    (p / "logo.bin").write_bytes(b"\x00\x01needle\x00")
+    (p / "node_modules" / "lib" / "index.js").write_text("needle\n", encoding="utf-8")
+    (p / "build" / "out.js").write_text("needle\n", encoding="utf-8")
+    (p / "debug.log").write_text("needle\n", encoding="utf-8")
+
+
+class SearchBase(Base):
+    GIT = True
+    ENGINE = "python"
+
+    def setUp(self):
+        super().setUp()
+        search_project(self.proj)
+
+    def find(self, query, **kw):
+        st, body = self.post("/api/workspace/search", query=query, engine=kw.pop("engine", self.ENGINE), **kw)
+        self.assertEqual(st, 200, body)
+        return body
+
+    @staticmethod
+    def lines(body):
+        return [(f["path"], [m["line"] for m in f["matches"]]) for f in body["files"]]
+
+
+class SearchPython(SearchBase):
+    def test_matches_carry_line_column_and_ranges(self):
+        b = self.find("needle")
+        self.assertEqual((b["engine"], b["total"], b["files_count"], b["truncated"]), ("python", 4, 3, False))
+        self.assertEqual(self.lines(b), [(".env.example", [1]), (".github/ci.yml", [1]), ("src/long.txt", [1, 2])])       # مرتبة بالمسار، والمخفي غير الحساس يظهر
+        m = b["files"][2]["matches"][1]
+        self.assertEqual((m["line"], m["col"], m["text"], m["ranges"]), (2, 1, "Needle again needle", [[0, 6], [13, 19]]))      # بلا حساسية حالة افتراضياً
+        ar = self.find("مرحبا", include=["ar.txt"])["files"][0]["matches"][0]
+        self.assertEqual((ar["col"], ar["ranges"], ar["text"][ar["ranges"][0][0]:ar["ranges"][0][1]]), (14, [[13, 18], [22, 27]], "مرحبا"))       # الإزاحات بالمحارف
+        self.assertNotIn(SECRET, json.dumps(b, ensure_ascii=False))
+
+    def test_long_lines_are_clipped_around_the_first_match(self):
+        m = self.find("needle", include=["long.txt"])["files"][0]["matches"][0]
+        self.assertEqual((len(m["text"]), m["clipped"], m["offset"], m["col"]), (search.MAX_LINE, True, 508, 602))
+        a, b = m["ranges"][0]
+        self.assertEqual(m["text"][a:b], "needle")
+
+    def test_options(self):
+        self.assertEqual(self.lines(self.find("Needle", case=True)), [("src/long.txt", [2])])
+        self.assertEqual(self.find("word", word=True)["files"][0]["matches"][0]["ranges"], [[0, 4]])                    # لا words ولا sword
+        self.assertEqual(self.lines(self.find(r"n[e]+dle\b", regex=True)), self.lines(self.find("needle")))
+        self.assertEqual(self.lines(self.find("a.c")), [])                                                              # النص الحرفي ليس تعبيراً
+        self.assertEqual(self.lines(self.find("needle", include=["*.txt"])), [("src/long.txt", [1, 2])])
+        self.assertEqual(self.lines(self.find("needle", include="*.yml, *.example")), [(".env.example", [1]), (".github/ci.yml", [1])])
+        self.assertEqual(self.lines(self.find("needle", exclude=["src/**"])), [(".env.example", [1]), (".github/ci.yml", [1])])
+        self.assertEqual(self.lines(self.find("needle", exclude=["src", ".github"])), [(".env.example", [1])])            # اسم مجلد يستثني ما تحته
+        self.assertEqual(self.lines(self.find("VALUE", include=["src/pkg/*.py"])), [("src/pkg/util.py", [1])])
+        self.assertEqual(self.lines(self.find("VALUE", include=["src/*.py"])), [])                                       # ‎*‎ لا تعبر المجلدات
+        self.assertEqual(self.lines(self.find("1", path="src")), [("src/pkg/util.py", [1])])
+
+    def test_context_lines(self):
+        m = self.find("return", context=1)["files"][0]["matches"][0]
+        self.assertEqual((m["line"], m["before"], m["after"]), (2, [{"line": 1, "text": "def main():"}], []))
+        m = self.find("مشروع", context=9)["files"][0]["matches"][0]                                                    # السياق محدود بـ MAX_CONTEXT وبطول الملف
+        self.assertEqual((m["before"], [x["line"] for x in m["after"]]), ([], [2, 3]))
+
+    def test_ignored_sensitive_binary_and_noisy_never_appear(self):
+        git(self.proj, "add", "-f", "build/out.js", "README.md")                         # متتبَّع لكنه متجاهَل: يبقى خارج النتائج
+        paths = [f["path"] for f in self.find("needle")["files"]]
+        for hidden in ("conf/secrets.json", ".env", "logo.bin", "node_modules/lib/index.js", "build/out.js", "debug.log", "escape-link.txt"):
+            self.assertNotIn(hidden, paths)
+        self.assertEqual(self.lines(self.find("API_KEY")), [])
+        self.assertEqual(self.lines(self.find("outside")), [])                           # الروابط لا تُتبع
+        shutil.rmtree(self.proj / ".git")                                                # خارج مستودع: مشي، ومجلدات الضجيج تُتخطى
+        paths = [f["path"] for f in self.find("needle")["files"]]
+        self.assertEqual(paths, [".env.example", ".github/ci.yml", "build/out.js", "debug.log", "src/long.txt"])
+
+    def test_limits_and_bad_input(self):
+        b = self.find("e", limit=3)
+        self.assertEqual((b["total"], b["truncated"], b["reason"]), (3, True, "limit"))
+        self.assertEqual(self.find("e", limit=10 ** 9)["truncated"], False)             # الحد الأقصى يُفرض بصمت
+        with mock.patch.object(search, "TIME_LIMIT", -1):
+            b = self.find("needle")
+        self.assertEqual((b["total"], b["truncated"], b["reason"]), (0, True, "timeout"))
+        (self.proj / "huge.txt").write_bytes(b"needle\n" * 10)
+        with mock.patch.object(search, "MAX_FILE_BYTES", 20):
+            self.assertNotIn("huge.txt", [f["path"] for f in self.find("needle")["files"]])
+        for body in (dict(query=""), dict(query="a\nb"), dict(query="x" * 2000), dict(query=5), dict(query="(", regex=True), dict(query="x", limit="many"),
+                     dict(query="x", include=["a"] * 50), dict(query="x", exclude=["!a"]), dict(query="x", include=5), dict(query="x", engine="grep")):
+            st, err = self.post("/api/workspace/search", **{"engine": "python", **body})
+            self.assertEqual(st, 400, (body, err))
+        for path, want in (("..", 403), (".git", 403), ("missing", 404), ("escape-dir", 403)):
+            self.assertEqual(self.post("/api/workspace/search", query="x", path=path, engine="python")[0], want, path)
+        st, _, _ = asgi(self.app, "POST", "/api/workspace/search", {"root": str(self.other), "query": "x"}, headers=HUB_HEADER)
+        self.assertEqual(st, 404)
+
+    def test_engine_choice_follows_what_is_installed(self):
+        with mock.patch("shutil.which", return_value=None):
+            st, body = self.post("/api/workspace/search", query="needle")
+            self.assertEqual((st, body["engine"]), (200, "python"))                      # غياب rg لا يُفشل شيئاً
+            self.assertEqual(self.post("/api/workspace/search", query="needle", engine="rg")[0], 400)
+
+
+FAKE_RG = r"""import json, os, sys, time
+open(os.environ["FAKE_RG_LOG"], "w").write(json.dumps(sys.argv[1:]))
+mode = os.environ.get("FAKE_RG_MODE", "ok")
+def emit(path, n, text, subs):
+    print(json.dumps({"type": "match", "data": {"path": {"text": path}, "lines": {"text": text}, "line_number": n,
+                                               "submatches": [{"match": {"text": ""}, "start": a, "end": b} for a, b in subs]}}), flush=True)
+if mode == "bad":
+    sys.stderr.write("regex parse error:\n    (\n    ^\nerror: unclosed group\n")
+    sys.exit(2)
+if mode == "fail":
+    sys.stderr.write("rg: something broke\n")
+    sys.exit(2)
+if mode == "flood":
+    open(os.environ["FAKE_RG_LOG"] + ".pid", "w").write(str(os.getpid()))
+    i = 0
+    while True:
+        i += 1
+        emit("./src/app.py", i, "needle %d\n" % i, [(0, 6)])
+print(json.dumps({"type": "begin", "data": {"path": {"text": "./src/ar.txt"}}}))
+print("not json at all")
+line = "سطر عربي فيه مرحبا ثم مرحبا\n"
+b = line.encode()
+first = b.index("مرحبا".encode())
+second = b.index("مرحبا".encode(), first + 1)
+emit("./src/ar.txt", 1, line, [(first, first + 10), (second, second + 10)])
+print(json.dumps({"type": "context", "data": {"path": {"text": "./src/ar.txt"}, "lines": {"text": "x\n"}, "line_number": 2, "submatches": []}}))
+emit("./.env", 1, "API_KEY=%s\n" % os.environ.get("FAKE_RG_SECRET", ""), [(0, 7)])
+emit("./conf/secrets.json", 1, "secret\n", [(0, 6)])
+emit("./.git/config", 1, "secret\n", [(0, 6)])
+print(json.dumps({"type": "match", "data": {"path": {"bytes": "AAA="}, "lines": {"text": "x\n"}, "line_number": 1, "submatches": [{"start": 0, "end": 1}]}}))
+emit("./win.txt", 2, "two\r\n", [(0, 3)])
+print(json.dumps({"type": "summary", "data": {}}))
+"""
+
+
+class SearchRg(SearchBase):
+    """محرّك ‎rg‎ بسكربت وهمي: بناء argv، تحليل ‎--json‎، الترشيح بعد القراءة، القطع عند الحد، والأخطاء."""
+    ENGINE = "rg"
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.dir / "rg-argv.json"
+        fake = self.dir / "rg"
+        fake.write_text("#!" + sys.executable + "\n" + FAKE_RG, encoding="utf-8")
+        fake.chmod(0o755)
+        self.ws.search._rg = str(fake)
+        p = mock.patch.dict(os.environ, {"FAKE_RG_LOG": str(self.log), "FAKE_RG_SECRET": SECRET, "FAKE_RG_MODE": "ok"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def argv(self):
+        return json.loads(self.log.read_text(encoding="utf-8"))
+
+    def test_json_is_parsed_and_sensitive_paths_are_dropped_after_the_fact(self):
+        b = self.find("مرحبا")
+        self.assertEqual((b["engine"], self.lines(b)), ("rg", [("src/ar.txt", [1]), ("win.txt", [2])]))
+        m = b["files"][0]["matches"][0]
+        self.assertEqual((m["col"], m["ranges"], m["text"]), (14, [[13, 18], [22, 27]], "سطر عربي فيه مرحبا ثم مرحبا"))        # بايتات rg ⇒ محارف
+        self.assertEqual(b["files"][1]["matches"][0]["text"], "two")                    # بلا ‎\r\n‎
+        self.assertNotIn(SECRET, json.dumps(b, ensure_ascii=False))
+        self.assertEqual(self.find("مرحبا", context=1)["files"][0]["matches"][0]["after"], [{"line": 2, "text": "word words sword"}])        # السياق من القرص، مشترك
+
+    def test_argv_is_explicit_and_never_a_shell_string(self):
+        self.find("-e $(touch pwned); `x`", include=["*.py", "src/**"], exclude=["docs"], path="src")
+        a = self.argv()
+        self.assertEqual(a[-4:], ["-e", "-e $(touch pwned); `x`", "--", "./src"])        # النص معامل واحد بعد ‎-e‎
+        for flag in ("--json", "--no-config", "--hidden", "-F", "-i", "--sort"):
+            self.assertIn(flag, a, flag)
+        self.assertNotIn("-w", a)
+        for g in ("*.py", "/src/**", "!docs", "!**/node_modules/**", "!.env", "!*.pem"):
+            self.assertEqual(a[a.index(g) - 1], "-g", g)
+        self.assertNotIn("--no-ignore", a)                                               # داخل مستودع: قواعد Git
+        self.assertFalse((self.proj / "pwned").exists() or (self.dir / "pwned").exists())
+        self.find("x", regex=True, case=True, word=True)
+        a = self.argv()
+        self.assertTrue("-s" in a and "-w" in a and "-F" not in a and "-i" not in a)
+        shutil.rmtree(self.proj / ".git")
+        self.find("x")
+        self.assertIn("--no-ignore", self.argv())
+
+    def test_the_limit_stops_the_process(self):
+        with mock.patch.dict(os.environ, {"FAKE_RG_MODE": "flood"}):
+            b = self.find("needle", limit=7)
+        self.assertEqual((b["total"], b["truncated"], b["reason"]), (7, True, "limit"))
+        pid = int(Path(str(self.log) + ".pid").read_text())
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            import time
+            time.sleep(0.02)
+        else:
+            self.fail("عملية rg بقيت حية بعد بلوغ الحد")
+
+    def test_errors(self):
+        with mock.patch.dict(os.environ, {"FAKE_RG_MODE": "bad"}):
+            st, body = self.post("/api/workspace/search", query="(", regex=True, engine="rg")
+        self.assertEqual((st, "unclosed group" in body["detail"]), (400, True))
+        with mock.patch.dict(os.environ, {"FAKE_RG_MODE": "fail"}):
+            self.assertEqual(self.post("/api/workspace/search", query="x", engine="rg")[0], 409)
+        self.ws.search._rg = str(self.dir / "no-such-rg")
+        self.assertEqual(self.post("/api/workspace/search", query="x", engine="rg")[0], 409)
+
+
+@unittest.skipUnless(shutil.which("rg"), "rg غير مثبت كبرنامج على هذا الجهاز")
+class SearchParity(SearchBase):
+    """AC-1.4 — المحرّكان على المشروع نفسه، داخل مستودع وخارجه (يعمل حيث ‎rg‎ مثبت)."""
+    CASES = [dict(query="needle"), dict(query="Needle", case=True), dict(query="مرحبا"), dict(query="word", word=True), dict(query=r"n[e]+dle\b", regex=True),
+             dict(query="needle", include=["*.txt"]), dict(query="needle", exclude=["src/**"]), dict(query="needle", include=["src/**"], context=1),
+             dict(query="e", limit=5), dict(query="x", exclude=["pkg"]), dict(query="1", path="src"), dict(query="main", context=2), dict(query="out")]
+
+    def test_both_engines_agree(self):
+        git(self.proj, "add", "-f", "build/out.js", "README.md")
+        for repo in (True, False):
+            if not repo:
+                shutil.rmtree(self.proj / ".git")
+            for c in self.CASES:
+                a, b = self.find(engine="rg", **c), self.find(engine="python", **c)
+                self.assertEqual({k: a[k] for k in ("files", "total", "truncated")}, {k: b[k] for k in ("files", "total", "truncated")}, (repo, c))
 
 
 class Boundaries(unittest.TestCase):
