@@ -137,6 +137,10 @@ export function openDiff(tab: Omit<Tab, 'id' | 'kind' | 'title'> & { title?: str
   setState((s) => ({ tabs: s.tabs.some((t) => t.id === id) ? s.tabs : [...s.tabs, { ...tab, id, kind: 'diff', title }], active: id }));
 }
 
+const closeHooks = new Set<(id: string) => void>();
+/** The editor registers here to free a tab's model; the store itself knows nothing about Monaco. */
+export const onTabClose = (fn: (id: string) => void): void => void closeHooks.add(fn);
+
 export function closeTab(id: string): void {
   setState((s) => {
     const i = s.tabs.findIndex((t) => t.id === id);
@@ -145,6 +149,26 @@ export function closeTab(id: string): void {
     const active = s.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : s.active;
     return { tabs, active, cursor: active ? s.cursor : null };
   });
+  closeHooks.forEach((fn) => fn(id));
+}
+
+const under = (path: string, base: string): boolean => path === base || path.startsWith(base + '/');
+
+/** Unsaved changes in this file, or in any open file below this folder. */
+export const isDirty = (root: string, path: string): boolean => state.tabs.some((x) => x.kind === 'file' && x.root === root && !!x.dirty && under(x.path, path));
+
+/** A path was renamed (`to`) or deleted (`to === null`) in the tree: tabs pointing at it follow or close. */
+export function pathChanged(root: string, from: string, to: string | null): void {
+  for (const tab of state.tabs) {
+    if (tab.root !== root || !under(tab.path, from)) continue;
+    const wasActive = state.active === tab.id;
+    closeTab(tab.id);
+    if (to !== null && tab.kind === 'file') {
+      const next = to + tab.path.slice(from.length);
+      const id = tabId('file', root, next);
+      setState((s) => ({ tabs: [...s.tabs, { id, kind: 'file', root, path: next, title: next.split('/').pop() || next }], active: wasActive ? id : s.active }));
+    }
+  }
 }
 
 export const markDirty = (id: string, dirty: boolean): void =>

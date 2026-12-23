@@ -1,7 +1,7 @@
 // Deep links between the two shells.
 //   /ide/?root=<path>&file=<rel>&line=<n>          open a file at a line
 //   /ide/?root=<path>&checkpoint=<id>&file=<rel>   open a checkpoint diff (spec 002)
-//   /?compose=<text>&root=<path>                   back to the chat with the composer prefilled (e.g. an @terminal mention)
+//   /?compose=<text>                               back to the chat with the composer prefilled (e.g. an @terminal mention)
 
 export interface DeepLink { root?: string; file?: string; line?: number; col?: number; checkpoint?: string; panel?: string }
 
@@ -29,12 +29,8 @@ export function ideLink(link: DeepLink): string {
 }
 
 /** The chat shell, optionally with text placed in its composer. */
-export function chatLink(compose?: string, root?: string | null): string {
-  const q = new URLSearchParams();
-  if (compose) q.set('compose', compose);
-  if (root) q.set('root', root);
-  const s = q.toString();
-  return '/' + (s ? '?' + s : '');
+export function chatLink(compose?: string): string {
+  return '/' + (compose ? '?' + new URLSearchParams({ compose }).toString() : '');
 }
 
 /** Keep the address bar in step with what is open, so a reload or a copied link lands on the same file. */

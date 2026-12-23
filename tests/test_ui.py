@@ -558,6 +558,112 @@ class IdeShell(unittest.TestCase):
             self.assertNotIn(physical, css.replace(".hit .ln { color: var(--text-3); margin-right: 8px; }", ""), physical)   # خصائص منطقية
 
 
+def web(rel: str) -> str:
+    return (WEB / "src" / rel).read_text(encoding="utf-8")
+
+
+class IdeEditor(unittest.TestCase):
+    """004 المهمة 7 — عقود الشجرة والمحرر والبحث: Monaco محلي بعمّاله، الحفظ ببصمة، التعارض بخياراته الثلاثة، والحذف بتأكيد."""
+
+    def test_monaco_is_bundled_locally_with_its_workers(self):
+        src = web("editor/monaco.ts")
+        for needle in ("from 'monaco-editor/esm/vs/editor/editor.api'", "'monaco-editor/esm/vs/editor/edcore.main'",
+                       "'monaco-editor/esm/vs/basic-languages/monaco.contribution'", "'monaco-editor/esm/vs/editor/editor.worker?worker'",
+                       "'monaco-editor/esm/vs/language/json/json.worker?worker'", "MonacoEnvironment"):
+            self.assertIn(needle, src, needle)
+        for f in web_sources():
+            text = f.read_text(encoding="utf-8")
+            for bad in ("vs/loader", "require.config", "monaco-editor/min", "@monaco-editor/loader", "cdn.jsdelivr", "unpkg.com"):
+                self.assertNotIn(bad, text, f"{f.name}: {bad}")
+        self.assertIn("monaco.editor.defineTheme(", src)                                     # سمتان من رموز الهوية لا ألوان حرفية
+        self.assertIn("token(name)", src)
+        self.assertIn("automaticLayout: true", src)
+
+    def test_heavy_parts_are_lazy_chunks(self):
+        reg = web("app/registry.tsx")
+        for mod in ("../panels/Tree", "../panels/Search", "../editor/EditorArea"):
+            self.assertIn("lazy(() => import('%s'))" % mod, reg, mod)
+        self.assertIn("return hasTabs ? <Editor /> : <Welcome />;", reg)                     # Monaco يُجلب عند أول تبويب لا مع الصفحة
+        for light in ("app/App.tsx", "app/store.ts", "app/ui.tsx", "panels/Tree.tsx", "panels/Search.tsx", "main.tsx"):
+            self.assertNotRegex(web(light), r"from '\.\./editor/|monaco-editor|@xterm/", light)  # لا يسحب المحرر إلى الحزمة الأولى
+
+    def test_save_sends_the_sha_and_conflicts_offer_three_choices(self):
+        buf = web("editor/buffers.ts")
+        self.assertIn("mode === 'force' ? { force: true } : { expect_sha: b.sha }", buf)     # الحفظ العادي ببصمة ما قُرئ
+        self.assertIn("if (e.status === 409 && e.info.conflict) return resolveConflict(b);", buf)
+        conflict = buf[buf.index("async function resolveConflict"):buf.index("/** Close a tab")]
+        for cid in ("compare", "reload", "overwrite"):
+            self.assertIn("{ id: '%s'," % cid, conflict)
+        self.assertEqual(buf.count("save(b.tab, 'force')"), 1)                               # الكتابة فوقه من خيار المالك وحده
+        self.assertIn("if (answer === 'overwrite') return await save(b.tab, 'force');", conflict)
+        self.assertEqual(buf.count("force: true"), 1)
+        self.assertIn("{ create: true }", buf)                                               # ملف حُذف من القرص: يُنشأ بعد موافقة
+        self.assertIn("getAlternativeVersionId() !== buffer.savedVersion", buf)              # مؤشر التعديل يعود نظيفاً بعد التراجع
+        area = web("editor/EditorArea.tsx")
+        self.assertIn("monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS", area)
+        self.assertIn("e.key.toLowerCase() !== 's'", area)                                   # Ctrl+S حتى والتركيز خارج المحرر
+        self.assertIn("saveViewState()", area)
+        self.assertIn("requestClose(tab)", area)
+        self.assertIn("if (tab.dirty) {", buf)                                               # إغلاق تبويب معدَّل يسأل أولاً
+
+    def test_tree_is_lazy_and_destructive_actions_ask_first(self):
+        tree = web("panels/Tree.tsx")
+        self.assertIn("ws.tree(root, dir || '.')", tree)                                     # مستوى واحد لكل طلب
+        self.assertIn("if (!levels[dir]) void loadDir(dir);", tree)
+        for flag in ("entry.locked", "entry.ignored", "entry.noisy"):
+            self.assertIn(flag, tree)
+        self.assertIn("entry.locked ? toast('info', t('tree.locked'))", tree)                # المحجوب يظهر ولا يُفتح
+        remove = tree[tree.index("const remove = async"):tree.index("const rows = ")]
+        self.assertLess(remove.index("await ask("), remove.index("ws.fsDelete("))            # التأكيد قبل أي حذف
+        self.assertEqual(remove.count("await ask("), 2)                                      # ومجلد غير فارغ يسأل مرة ثانية
+        self.assertLess(remove.rindex("await ask("), remove.index("recursive: true"))
+        self.assertIn("if (sure === null) return;", remove)
+        self.assertIn("if (all === null) return;", remove)
+        self.assertIn("if (isDirty(root, entry.path)) return toast('err', t('tree.dirtyFirst'));", remove)
+        self.assertEqual(tree.count("confirm: true"), 2)
+        self.assertEqual(tree.count("recursive: true"), 1)
+        self.assertIn("pathChanged(root, entry.path, done.path);", tree)                     # التبويبات تتبع إعادة التسمية
+
+    def test_search_options_and_open_at_line(self):
+        search = web("panels/Search.tsx")
+        for opt in ("flip('case')", "flip('word')", "flip('regex')", "include.trim()", "exclude.trim()"):
+            self.assertIn(opt, search)
+        self.assertIn("openFile(root, file.path, m.line, m.clipped ? 1 : m.col);", search)
+        self.assertIn("<mark key={a}>", search)
+        self.assertIn("if (mine !== run.current) return;", search)                           # نتيجة بحث قديم لا تطغى على الأحدث
+        self.assertNotIn("dangerouslySetInnerHTML", "".join(f.read_text(encoding="utf-8") for f in web_sources()))   # نص الملفات لا يُحقن HTML
+
+    def test_deep_links(self):
+        links = web("app/links.ts")
+        for key in ("root", "file", "checkpoint"):
+            self.assertIn("q.get('%s')" % key, links)
+        self.assertIn("line: num('line'),", links)
+        self.assertIn("Number.isFinite(n) && n > 0 ? n : undefined", links)                  # رقم سطر صالح أو لا شيء
+        app = web("app/App.tsx")
+        self.assertIn("openFile(root, link.file, link.line, link.col);", app)
+        self.assertIn("usable.some((r) => r.root === x)", app)                               # جذر من الرابط يُقبل إن كان من الجذور المسموحة فقط
+        self.assertIn("syncAddress({ root: active.root, file: active.path });", app)
+
+    @unittest.skipUnless((WEB / "dist" / "index.html").is_file(), "لا بناء في web/dist (شغّل bash bin/build_ide.sh)")
+    def test_build_output_is_local_and_split(self):
+        dist = WEB / "dist"
+        page = (dist / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'(?:src|href)="([^"]+)"', page)
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertTrue(ref.startswith("/ide/"), ref)                                    # كل الأصول من المسار نفسه
+        names = [p.name for p in (dist / "assets").iterdir()]
+        for prefix in ("editor.worker-", "json.worker-", "EditorArea-", "codicon-"):
+            self.assertTrue([n for n in names if n.startswith(prefix)], prefix)
+        entry = [dist / ref[len("/ide/"):] for ref in refs if ref.endswith(".js")]
+        self.assertEqual(len(entry), 1)
+        self.assertLess(entry[0].stat().st_size, 400_000)                                    # الحزمة الأولى خفيفة: Monaco ليس فيها
+        self.assertNotIn("monaco", entry[0].read_text(encoding="utf-8").lower().replace("monacoenvironment", ""))
+        for f in (dist / "assets").iterdir():
+            if f.suffix in (".js", ".css") and f.stat().st_size < 600_000:
+                self.assertNotRegex(f.read_text(encoding="utf-8", errors="replace"), r"https?://(?:cdn|unpkg|fonts\.googleapis)", f.name)
+
+
 class Syntax(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
     def test_every_static_script_parses(self):
