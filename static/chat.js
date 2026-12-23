@@ -2,6 +2,7 @@
 // الألوان كلها من متغيرات السمة في index.html (‎--bg --card --surface --border --text --accent …‎)؛ لا لون صريح هنا.
 // منتقي الوضع ونقاط الاسترجاع في agent.js (window.HubAgent)، ولوحة Progress في speckit.js (window.HubSpecKit)،
 // وإكمال ‎@‎ وشرائح الإشارات في context.js (window.HubContext).
+// وخوادم MCP في connectors.js (window.HubConnectors)، والمرآة والذاكرة بمصادرها في sync.js (window.HubSync).
 // تعتمد على أدوات الصفحة: api و esc و toast و mdRender، وعلى window.HubBlocks من archive.js (عرض الكتل المطويّة).
 (function () {
   'use strict';
@@ -58,6 +59,7 @@
       '<div class="nwSep"></div>' +
       '<section id="agSession"><div class="nwH">Used in this session</div>' +
         '<div class="nwRow"><span class="nwK">Connectors / Tools</span><span id="agTools" class="nwV" dir="auto">—</span></div>' +
+        '<div id="cnBox"></div>' +
         '<div class="nwRow"><span class="nwK">Memory</span><button id="chCtx" class="nwV nwLink" dir="auto" title="ما يُحقن في بداية المحادثة"></button></div>' +
         '<div class="nwRow"><button id="chExtract" class="chQuiet ms-auto" title="يقترح تحديثاً للذاكرة العامة وذاكرة المشروع من هذه المحادثة">تحديث الذاكرة من المحادثة</button></div>' +
         '<div class="nwRow"><span class="nwK">Checkpoints</span><span id="agCpBadge" class="chBadge ms-auto">0</span></div>' +
@@ -1297,7 +1299,7 @@
   const btn = document.getElementById('btnChat');
   if (btn) btn.onclick = () => open();
   // الجسر إلى agent.js و speckit.js و context.js: يقرآن الحالة ويطلبان الأفعال من هنا، ولا يلمسان DOM المحادثة مباشرة
-  const EXT = () => [window.HubAgent, window.HubSpecKit, window.HubContext].filter(Boolean);
+  const EXT = () => [window.HubAgent, window.HubSpecKit, window.HubContext, window.HubConnectors, window.HubSync].filter(Boolean);
   function notify(name, a, b) { EXT().forEach(x => { try { if (x[name]) x[name](a, b); } catch (err) { console.error(err); } }); }
   const bridge = { root, el, api, toast, e, modal, closeModal, udiff: udiffHtml, pick: pickMode, state: () => C, openConv, refreshCfg, paintTools,
     turn: () => ({ provider: C.provider, account: C.account, model: currentModel(), effort: el('chEffort').value, env: (C.ws || {}).env, project: el('chProject').value }) };

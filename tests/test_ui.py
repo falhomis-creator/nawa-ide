@@ -83,7 +83,7 @@ class Theme(unittest.TestCase):
     def test_no_literal_colors_outside_the_token_blocks(self):
         rest = self.css[self.css.index("html, body {"):]
         self.assertEqual([m for m in HEX.findall(rest) if m.lower() != "#fff"], [])
-        for name in ("chat.js", "agent.js", "speckit.js", "providers.js", "context.js"):
+        for name in ("chat.js", "agent.js", "speckit.js", "providers.js", "context.js", "connectors.js"):
             src = read(name)
             self.assertEqual(HEX.findall(src), [], name)
             self.assertNotIn("rgba(", src, name)
@@ -179,7 +179,7 @@ class Shell(unittest.TestCase):
         self.assertIn("if (S.chips.length) body.mentions", ctx)                              # بلا شرائح لا يُضاف الحقل
         self.assertNotIn("localStorage", ctx)                                                # لا يحفظ شيئاً: الحل والحفظ على الخادم
         chat = self.chat
-        self.assertIn("[window.HubAgent, window.HubSpecKit, window.HubContext].filter(Boolean)", chat)
+        self.assertIn("[window.HubAgent, window.HubSpecKit, window.HubContext, window.HubConnectors, window.HubSync].filter(Boolean)", chat)
         send = chat[chat.index("async function send()"):chat.index("async function stop()")]
         self.assertLess(send.index("notify('compose', body)"), send.index("fetch('/api/chat/conversations/'"))
         self.assertLess(send.index("if (!resp || !resp.ok)"), send.index("notify('sent')"))       # الشرائح تبقى إن رُفض الإرسال
@@ -226,7 +226,7 @@ class Served(ta.ChatBase):
 
     def test_ui_files_are_served(self):
         for path, marker, name in (("/agent-ui.js", b"window.HubAgent", "agent.js"), ("/speckit-ui.js", b"window.HubSpecKit", "speckit.js"),
-                                   ("/context-ui.js", b"window.HubContext", "context.js")):
+                                   ("/context-ui.js", b"window.HubContext", "context.js"), ("/connectors-ui.js", b"window.HubConnectors", "connectors.js")):
             st, body = self.get(path)
             self.assertEqual(st, 200, path)
             self.assertIn(marker, body)
@@ -239,8 +239,22 @@ class Served(ta.ChatBase):
         self.assertIn(b"HubChat", self.get("/chat-ui.js")[1])
 
     def test_ui_files_obey_the_local_guard(self):
-        for path in ("/agent-ui.js", "/speckit-ui.js", "/context-ui.js"):
+        for path in ("/agent-ui.js", "/speckit-ui.js", "/context-ui.js", "/connectors-ui.js", "/api/mcp/servers"):
             self.assertEqual(self.get(path, host="evil.example")[0], 403, path)
+
+    def test_mcp_routes_are_mounted_behind_the_guard(self):
+        """003 T8 — ‎/api/mcp/*‎ على تطبيق الخادم: القراءة تعمل، والكتابة بلا الترويسة الخاصة أو بأصل غريب مرفوضة."""
+        import json
+        app, call = self.app(), self.e.tc.call
+        st, body = self.get("/api/mcp/servers")
+        self.assertEqual((st, "servers" in json.loads(body)), (200, True))
+        new = json.dumps({"id": "ui-guard-probe", "transport": "stdio", "command": "x"})
+        self.assertEqual(call(app, "POST", "/api/mcp/servers", new)[0], 403)
+        self.assertEqual(call(app, "POST", "/api/mcp/servers", new, headers=[("x-claude-hub", "1"), ("origin", "https://claude.ai")])[0], 403)
+        self.assertEqual(call(app, "POST", "/api/mcp/desktop/import", "{}")[0], 403)
+        st, body = call(app, "POST", "/api/mcp/servers", new, headers=[("x-claude-hub", "1")])
+        self.assertEqual((st, json.loads(body)["enabled"]), (200, False))
+        self.assertEqual(call(app, "DELETE", "/api/mcp/servers/ui-guard-probe", headers=[("x-claude-hub", "1")])[0], 200)
 
     def test_config_feeds_the_mode_picker(self):
         import json
@@ -251,6 +265,25 @@ class Served(ta.ChatBase):
         self.assertEqual({m["id"]: m["permission"]["ceiling"] for m in cfg["modes"]}, {"ask": "read", "plan": "read", "agent": "auto", "debug": "auto"})
         for m in cfg["modes"]:
             self.assertTrue(m["label"] and m["description"])
+
+
+    def test_connectors_contract(self):
+        """003 T8 — قسم Connectors ونافذة إدارة خوادم MCP واستيراد Claude Desktop."""
+        cn, chat, html = read("connectors.js"), read("chat.js"), read("index.html")
+        self.assertIn("window.HubConnectors = { init, conversation, event, refresh, serverOf }", cn)
+        for needle in ("'/api/mcp/servers'", "'/api/mcp/servers/' + encodeURIComponent(id) + '/test'", "'/tools'", "'/api/mcp/desktop/discover'",
+                       "'/api/mcp/desktop/import', { path: f.path, names }", "{ enabled: ev.target.checked }", "{ trusted: ev.target.checked }",
+                       "{ always_ask: ev.target.checked }", "{ read_tools: Array.from(read) }", "B.el('cnBox')", "/^mcp__([a-z0-9-]+)__/"):
+            self.assertIn(needle, cn, needle)
+        self.assertIn("يشغّل هذا الأمر على جهازك", cn)                                          # تفعيل خادم stdio بتأكيد صريح
+        self.assertIn("(معطّلاً)", cn)
+        self.assertNotIn("localStorage", cn)                                                 # لا يحفظ سراً ولا إعداداً في المتصفح
+        self.assertNotIn("env_values", cn)
+        session = chat[chat.index('<section id="agSession">'):chat.index('</section></div></aside>')]
+        self.assertIn('<div id="cnBox"></div>', session)
+        self.assertLess(session.index("Connectors / Tools"), session.index('id="cnBox"'))
+        self.assertLess(session.index('id="cnBox"'), session.index(">Memory<"))
+        self.assertLess(html.index('src="/connectors-ui.js"'), html.index('src="/chat-ui.js"'))
 
 
 class Syntax(unittest.TestCase):

@@ -26,8 +26,32 @@ FIELDS = ("id", "label", "transport", "command", "args", "cwd", "url", "platform
           "timeout", "source", "env_keys", "header_keys", "created", "last_check")
 
 
+SECRET_FLAG_RE = re.compile(r"(?i)^--?[a-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|credential)[a-z0-9_.-]*$")
+_SECRET_ARG_RES = (re.compile(r"(?i)(--?[a-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|credential)[a-z0-9_.-]*=).+"),
+                   re.compile(r"(://)[^/@\s:]+:[^/@\s]+@"),
+                   re.compile(r"\b(?:ghp_|gho_|github_pat_|glpat-|xox[abprs]-|ya29\.)[A-Za-z0-9_\-.]{6,}"))
+
+
 def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def mask_args(args) -> list:
+    """وسائط سطر الأوامر للعرض: ما يشبه مفتاحاً يُحجب (قيمة خيار ‎--token‎، ‎user:pass@‎ في رابط، بادئات الرموز المعروفة).
+    الوسائط نفسها تبقى في الإعداد لتشغيل الخادم؛ الحجب للردود والمعاينة وحدها."""
+    out, hide = [], False
+    for a in args or []:
+        a = str(a)
+        if hide and not a.startswith("-"):
+            out.append("•••")
+            hide = False
+            continue
+        hide = bool(SECRET_FLAG_RE.match(a))
+        a = redact(a)
+        a = _SECRET_ARG_RES[0].sub(lambda m: m.group(1) + "•••", a)
+        a = _SECRET_ARG_RES[1].sub(lambda m: m.group(1) + "•••@", a)
+        out.append(_SECRET_ARG_RES[2].sub("•••", a))
+    return out
 
 
 def slug(name: str) -> str:
@@ -82,7 +106,7 @@ class Store:
 
     @staticmethod
     def view(r: dict) -> dict:
-        return {**{k: r[k] for k in FIELDS}, "args": [redact(a) for a in r["args"]], "name": f"mcp__{r['id']}"}
+        return {**{k: r[k] for k in FIELDS}, "args": mask_args(r["args"]), "name": f"mcp__{r['id']}"}
 
     def overview(self) -> dict:
         return {"servers": [self.view(r) for r in self.servers()]}

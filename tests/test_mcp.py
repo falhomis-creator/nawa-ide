@@ -4,10 +4,12 @@
 - AC-3.2: أداة مغيِّرة ⇒ بطاقة في ‎ask‎، والرفض لا ينفّذ، ولا تُعرَّف في وضعي Ask و Plan وتُرفض إن طُلبت.
 - AC-3.3: الأسماء نفسها في طلبات المزوّدين الأربعة.   AC-3.4: لا قيمة سر في إعداد ولا رد ولا حدث.
 - AC-3.6: خادم معلّق أو ميت ⇒ مهلة ثم خطأ أداة، والدور يكمل.
+- AC-3.5 (T8): استيراد Claude Desktop لا يغيّر بايتاً في ملفه، والمستورد معطّل، ولا قيمة سر في المعاينة ولا في ‎/api/mcp/*‎.
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_mcp‎
 """
 import ast
+import hashlib
 import json
 import os
 import stat
@@ -28,7 +30,8 @@ import test_agent as ta  # noqa: E402 — مساعدات Chat (بيئتها ال
 import fake_mcp_server as fms  # noqa: E402
 import mcp_client  # noqa: E402
 from agent import mcp_tools, modes  # noqa: E402
-from mcp_client import protocol  # noqa: E402
+from mcp_client import desktop, protocol  # noqa: E402
+from mcp_client import routes as mcp_routes  # noqa: E402
 from mcp_client.http import HttpTransport, check_url  # noqa: E402
 from mcp_client.protocol import McpError, Session  # noqa: E402
 from mcp_client.stdio import StdioTransport  # noqa: E402
@@ -549,6 +552,207 @@ class Cli(EngineBase):
 
 
 # ── الحدود (G-02 / G-05) ────────────────────────────────────────────────────────────────────────────────────
+# ── استيراد Claude Desktop (T8: FR-308، AC-3.5، G-07) ───────────────────────────────────────────────────────
+PW, ARGKEY = "pw-SECRET-IN-ARG-9911", "key-SECRET-IN-ARG-4422"
+DESKTOP_CFG = {"globalShortcut": "Ctrl+Space", "mcpServers": {
+    "filesystem": {"command": "npx.cmd", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\HP\\docs"], "env": {"FS_TOKEN": SECRET}},
+    "remote api": {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": f"Bearer {TOKEN}"}},
+    "pg": {"command": "npx", "args": ["server-postgres", f"postgresql://u:{PW}@h/db", "--api-key", ARGKEY], "env": {"1BAD": "x", "GOOD": "v-GOOD-VALUE"}},
+    "broken": {"args": ["x"]}, "not-a-dict": "oops"}}
+
+
+def fingerprint(path: Path) -> tuple:
+    st = path.stat()
+    return hashlib.sha256(path.read_bytes()).hexdigest(), st.st_mtime_ns, st.st_size
+
+
+class DesktopBase(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="mcp-desktop-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.dir, True))
+        self.home, self.mnt, self.data = self.dir / "home", self.dir / "mnt", self.dir / "data"
+        self.data.mkdir()
+        self.win = self.mnt / "c" / "Users" / "HP" / "AppData" / "Roaming" / "Claude" / desktop.FILENAME
+        self.win.parent.mkdir(parents=True)
+        self.win.write_text(json.dumps(DESKTOP_CFG, ensure_ascii=False, indent=2), encoding="utf-8")
+        (self.mnt / "c" / "Users" / "Public" / "AppData" / "Roaming" / "Claude").mkdir(parents=True)
+        (self.mnt / "c" / "Users" / "Public" / "AppData" / "Roaming" / "Claude" / desktop.FILENAME).write_text('{"mcpServers": {"ghost": {"command": "x"}}}')
+        self.linux = self.home / ".config" / "Claude" / desktop.FILENAME
+        self.linux.parent.mkdir(parents=True)
+        self.linux.write_text(json.dumps({"mcpServers": {"local": {"command": sys.executable, "args": [FAKE], "cwd": str(self.dir)}}}), encoding="utf-8")
+        self.store = mcp_client.Store(self.data)
+        p = mock.patch.object(desktop, "platform_of", lambda path: "windows" if "/mnt/" in str(path) else "wsl")     # ‎/mnt‎ مؤقت في الاختبار
+        p.start()
+        self.addCleanup(p.stop)
+
+
+class Desktop(DesktopBase):
+    def test_known_paths_are_found_and_the_preview_carries_names_not_values(self):
+        d = desktop.discover(self.store, None, self.home, self.mnt)
+        self.assertEqual([f["path"] for f in d["files"]], [str(self.linux), str(self.win)])               # مجلد Public لا يُمسح
+        self.assertTrue(d["searched"])
+        win = {s["name"]: s for s in d["files"][1]["servers"]}
+        self.assertEqual(sorted(win), ["broken", "filesystem", "pg", "remote api"])
+        self.assertEqual((win["filesystem"]["env_keys"], win["filesystem"]["platform"], win["filesystem"]["transport"]), (["FS_TOKEN"], "windows", "stdio"))
+        self.assertEqual((win["remote api"]["header_keys"], win["remote api"]["id"], win["remote api"]["transport"]), (["Authorization"], "remote-api", "http"))
+        self.assertEqual(win["pg"]["env_keys"], ["GOOD"])
+        self.assertIn("1BAD", win["pg"]["problem"])
+        self.assertTrue(win["broken"]["problem"])
+        dump = json.dumps(d, ensure_ascii=False)
+        for secret in (SECRET, TOKEN, PW, ARGKEY, "v-GOOD-VALUE"):
+            self.assertNotIn(secret, dump)
+        self.assertEqual(desktop.discover(self.store, str(self.win))["files"][0]["path"], str(self.win))      # مسار المالك وحده
+
+    def test_platform_is_read_from_the_mount_path(self):
+        mock.patch.stopall()
+        self.assertEqual(desktop.platform_of("/mnt/c/Users/HP/AppData/Roaming/Claude/x.json"), "windows")
+        self.assertEqual(desktop.platform_of("/home/hp/.config/Claude/x.json"), "wsl")
+        self.assertEqual(desktop.platform_of("/mnt/wsl/x.json"), "wsl")
+
+    def test_import_moves_secrets_starts_disabled_and_never_touches_the_file(self):
+        before = fingerprint(self.win)
+        os.chmod(self.win, 0o444)
+        os.chmod(self.win.parent, 0o555)                    # مجلد للقراءة فقط: أي كتابة أو ملف مؤقت بجواره يفشل
+        self.addCleanup(os.chmod, self.win.parent, 0o755)
+        r = desktop.import_servers(self.store, str(self.win), ["filesystem", "remote api", "pg", "broken", "missing", "filesystem"])
+        got = {x["name"]: x for x in r["results"]}
+        self.assertEqual((r["imported"], len(r["results"])), (3, 5))
+        self.assertEqual((got["filesystem"]["id"], got["remote api"]["id"], got["pg"]["skipped"]), ("filesystem", "remote-api", ["1BAD"]))
+        self.assertFalse(got["broken"]["ok"] or got["missing"]["ok"])
+        rows = {s["id"]: s for s in self.store.servers()}
+        self.assertEqual(sorted(rows), ["filesystem", "pg", "remote-api"])
+        for row in rows.values():
+            self.assertEqual((row["enabled"], row["trusted"], row["source"], row["platform"]), (False, False, "desktop", "windows"))
+        self.assertEqual(rows["filesystem"]["args"][-1], "C:\\Users\\HP\\docs")
+        secrets = json.loads((self.data / "secrets.json").read_text(encoding="utf-8"))["mcp"]
+        self.assertEqual(secrets["filesystem"], {"env": {"FS_TOKEN": SECRET}, "headers": {}})
+        self.assertEqual(secrets["remote-api"]["headers"], {"Authorization": f"Bearer {TOKEN}"})
+        self.assertEqual(secrets["pg"]["env"], {"GOOD": "v-GOOD-VALUE"})
+        cfg = (self.data / "mcp-servers.json").read_text(encoding="utf-8")
+        view = json.dumps(self.store.overview(), ensure_ascii=False)
+        for secret in (SECRET, TOKEN, "v-GOOD-VALUE"):
+            self.assertNotIn(secret, cfg)
+            self.assertNotIn(secret, view)
+        for secret in (PW, ARGKEY):                         # وسائط تشبه المفاتيح: تبقى للتشغيل وتُحجب في كل عرض
+            self.assertNotIn(secret, view)
+        self.assertEqual(fingerprint(self.win), before)     # AC-3.5: لا بايت تغيّر ولا وقت تعديل
+        self.assertEqual(sorted(x.name for x in self.win.parent.iterdir()), [desktop.FILENAME])
+        again = desktop.import_servers(self.store, str(self.win), ["filesystem", "pg"])
+        self.assertEqual((again["imported"], [x["existing"] for x in again["results"]], len(self.store.servers())), (0, [True, True], 3))
+        prev = desktop.preview(self.store, self.win)
+        self.assertEqual({s["name"]: s["imported"] for s in prev["servers"]}, {"filesystem": "filesystem", "remote api": "remote-api", "pg": "pg", "broken": None})
+
+    def test_a_windows_server_runs_through_cmd_exe_and_a_linux_one_directly(self):
+        desktop.import_servers(self.store, str(self.win), ["filesystem"])
+        desktop.import_servers(self.store, str(self.linux), ["local"])
+        win = mcp_client.Registry.transport(self.store.get("filesystem"), self.store.secret("filesystem"))
+        self.assertEqual(win.argv[:3], ["cmd.exe", "/c", "npx.cmd"])
+        self.assertEqual(win.env["WSLENV"], "FS_TOKEN")
+        local = self.store.get("local")
+        self.assertEqual((local["platform"], local["cwd"], local["enabled"]), ("wsl", str(self.dir), False))
+        self.assertEqual(mcp_client.Registry.transport(local, self.store.secret("local")).argv, [sys.executable, FAKE])
+
+    def test_broken_files_and_bad_owner_paths(self):
+        self.linux.write_text("{not json", encoding="utf-8")
+        d = desktop.discover(self.store, None, self.home, self.mnt)
+        self.assertIn("JSON", d["files"][0]["error"])
+        self.assertEqual(len(d["files"][1]["servers"]), 4)                              # ملف معطوب لا يوقف غيره
+        self.linux.write_text('{"mcpServers": ["x"]}', encoding="utf-8")
+        with self.assertRaises(McpError):
+            desktop.read(self.linux)
+        self.linux.write_text('{"other": 1}', encoding="utf-8")
+        self.assertEqual(desktop.read(self.linux), {})
+        self.linux.write_bytes(b" " * (desktop.MAX_BYTES + 2))
+        with self.assertRaises(McpError):
+            desktop.read(self.linux)
+        notes = self.dir / "notes.txt"
+        notes.write_text("x")
+        with self.assertRaises(McpError):
+            desktop.owner_path("")
+        for bad in ("relative/claude_desktop_config.json", str(notes), str(self.dir / "missing.json"), "/etc/passwd"):
+            with self.assertRaises(McpError, msg=bad):
+                desktop.discover(self.store, bad)
+        for names in (None, [], "filesystem", [1]):
+            with self.assertRaises(McpError, msg=str(names)):
+                desktop.import_servers(self.store, str(self.win), names)
+        self.assertEqual(self.store.servers(), [])
+
+
+class McpRoutes(DesktopBase):
+    """‎/api/mcp/*‎ على تطبيق مستقل (المخزن والسجل في مجلد مؤقت)؛ التركيب في الخادم والحارس في ‎tests/test_ui.py‎."""
+
+    def setUp(self):
+        super().setUp()
+        from fastapi import FastAPI
+        self.registry = mcp_client.Registry(self.store)
+        self.addCleanup(self.registry.close)
+        self.app = FastAPI()
+        self.app.include_router(mcp_routes.build_router(self.store, self.registry, (self.home, self.mnt)))
+        self.log = self.dir / "notes.log"
+
+    def call(self, method, path, body=None, query=""):
+        st, raw = ta.chat_env().tc.call(self.app, method, path, json.dumps(body) if body is not None else b"", query)
+        return st, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw), raw.decode("utf-8", "replace")
+
+    def test_manage_test_classify_and_delete(self):
+        self.assertEqual(self.call("GET", "/api/mcp/servers")[1], {"servers": []})
+        st, v, raw = self.call("POST", "/api/mcp/servers", {"id": "fake", "label": "وهمي", "transport": "stdio", "command": sys.executable, "args": [FAKE],
+                                                             "env": {"FAKE_MCP_SECRET": SECRET, "FAKE_MCP_LOG": str(self.log)}, "enabled": True})
+        self.assertEqual((st, v["enabled"], v["env_keys"]), (200, False, ["FAKE_MCP_LOG", "FAKE_MCP_SECRET"]))
+        self.assertNotIn(SECRET, raw)
+        st, t, raw = self.call("POST", "/api/mcp/servers/fake/test")
+        self.assertEqual((st, t["check"]["ok"], t["check"]["tools"], len(t["tools"])), (200, True, len(NAMES), len(NAMES)))
+        self.assertEqual(self.registry.sessions, {})                                    # خادم معطّل: لا تبقى عمليته بعد الاختبار
+        st, d, _ = self.call("GET", "/api/mcp/servers/fake/tools")                       # معطّل: من كاش الاختبار، كلها مغيِّرة (بلا ثقة)
+        self.assertEqual((st, [x["read"] for x in d["tools"]]), (200, [False] * len(NAMES)))
+        st, v, _ = self.call("PATCH", "/api/mcp/servers/fake", {"enabled": True, "trusted": True, "read_tools": ["write_note"]})
+        self.assertEqual((st, v["enabled"], v["trusted"]), (200, True, True))
+        st, d, raw = self.call("GET", "/api/mcp/servers/fake/tools", query="refresh=1")
+        read = {x["name"] for x in d["tools"] if x["read"]}
+        self.assertEqual(read, {"echo", "slow", "boom", "env", "big", "write_note"})
+        self.assertNotIn(SECRET, raw)
+        st, o, raw = self.call("GET", "/api/mcp/servers")
+        self.assertEqual((o["servers"][0]["status"]["connected"], o["servers"][0]["status"]["tools"], o["servers"][0]["last_check"]["ok"]), (True, len(NAMES), True))
+        self.assertNotIn(SECRET, raw)
+        self.assertEqual(self.call("PATCH", "/api/mcp/servers/fake", {"enabled": False})[0], 200)
+        self.assertEqual(self.registry.sessions, {})                                    # التعطيل يغلق الجلسة فوراً
+        self.assertEqual(self.call("DELETE", "/api/mcp/servers/fake")[1], {"deleted": "fake"})
+        self.assertEqual(self.call("GET", "/api/mcp/servers")[1], {"servers": []})
+
+    def test_a_failing_server_reports_without_leaking(self):
+        self.call("POST", "/api/mcp/servers", {"id": "dead", "transport": "stdio", "command": "nawa-no-such-binary-xyz", "env": {"K": SECRET}})
+        st, t, raw = self.call("POST", "/api/mcp/servers/dead/test")
+        self.assertEqual((st, t["check"]["ok"], t["tools"]), (200, False, []))
+        self.assertIn("nawa-no-such-binary-xyz", t["check"]["error"])
+        self.assertNotIn(SECRET, raw)
+
+    def test_errors(self):
+        for method, path, body, want in (("PATCH", "/api/mcp/servers/none", {"enabled": True}, 404), ("DELETE", "/api/mcp/servers/none", None, 404),
+                                         ("POST", "/api/mcp/servers/none/test", None, 404), ("GET", "/api/mcp/servers/none/tools", None, 404),
+                                         ("POST", "/api/mcp/servers", {"id": "bad_id", "transport": "stdio", "command": "x"}, 400),
+                                         ("POST", "/api/mcp/servers", {"id": "a", "transport": "http", "url": "http://example.com/mcp"}, 400),
+                                         ("POST", "/api/mcp/desktop/import", {"path": str(self.win), "names": []}, 400),
+                                         ("POST", "/api/mcp/desktop/import", {"path": str(self.dir / "none.json"), "names": ["x"]}, 404)):
+            self.assertEqual(self.call(method, path, body)[0], want, f"{method} {path}")
+        st, _ = ta.chat_env().tc.call(self.app, "POST", "/api/mcp/servers", b"{not json")
+        self.assertEqual(st, 400)
+        self.assertEqual(self.call("GET", "/api/mcp/desktop/discover", query="path=relative.json")[0], 400)
+
+    def test_desktop_discovery_and_import_through_the_routes(self):
+        before = fingerprint(self.win)
+        st, d, raw = self.call("GET", "/api/mcp/desktop/discover")
+        self.assertEqual((st, len(d["files"])), (200, 2))
+        for secret in (SECRET, TOKEN, PW, ARGKEY):
+            self.assertNotIn(secret, raw)
+        st, r, raw = self.call("POST", "/api/mcp/desktop/import", {"path": str(self.win), "names": ["filesystem", "remote api"]})
+        self.assertEqual((st, r["imported"]), (200, 2))
+        st, o, raw2 = self.call("GET", "/api/mcp/servers")
+        self.assertEqual([(s["id"], s["enabled"], s["source"]) for s in o["servers"]], [("filesystem", False, "desktop"), ("remote-api", False, "desktop")])
+        for secret in (SECRET, TOKEN):
+            self.assertNotIn(secret, raw + raw2)
+        self.assertEqual(fingerprint(self.win), before)
+
+
 class Boundaries(unittest.TestCase):
     def test_dependency_direction(self):
         files = sorted(Path(HUB, "mcp_client").glob("*.py"))
@@ -564,7 +768,9 @@ class Boundaries(unittest.TestCase):
         allowed = {"__future__", "collections", "hashlib", "http", "ipaddress", "json", "os", "queue", "re", "shutil", "signal", "socket",
                    "ssl", "subprocess", "threading", "time", "typing", "urllib", "uuid", "datetime", "pathlib", "providers"}
         for f in sorted(Path(HUB, "mcp_client").glob("*.py")):
-            self.assertLessEqual(imports_of(f), allowed, f.name)
+            extra = {"fastapi"} if f.name == "routes.py" else set()        # الطبقة الرفيعة وحدها تعرف إطار الويب
+            self.assertLessEqual(imports_of(f), allowed | extra, f.name)
+        self.assertNotIn("fastapi", imports_of(Path(HUB, "mcp_client", "desktop.py")))
         src = Path(HUB, "mcp_client", "stdio.py").read_text(encoding="utf-8")
         self.assertIn("shell=False", src)
         self.assertNotIn("shell=True", src)
