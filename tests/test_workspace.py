@@ -2,6 +2,7 @@
 
 - Roots / Tree / ReadWrite / FsOps: FR-101…105 (AC-1.1…1.3).   PathMatrix: مصفوفة المسارات على كل مسار.   LoopGuard: FR-110.
 - SearchPython / SearchRg / SearchParity: FR-106 و FR-107 (AC-1.4): المحرّك القياسي، محرّك ‎rg‎ بسكربت وهمي، والتطابق مع ‎rg‎ حقيقي إن وُجد.
+- GitRead / GitWrite: FR-108 و FR-109 (AC-1.5) على مستودع مؤقت حقيقي؛ والفحص الثابت للأوامر الممنوعة.
 - Boundaries: اتجاه الاعتماد (G-03) وغياب ‎shell=True‎ (G-05).
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_workspace‎
@@ -27,6 +28,7 @@ for p in (HERE, HUB):
         sys.path.insert(0, p)
 
 from workspace import WorkspaceError, files, routes, search  # noqa: E402
+from workspace import git as wgit  # noqa: E402
 
 SECRET = "sk-test-WORKSPACE-SECRET-0000"
 PORT = 4398
@@ -599,6 +601,261 @@ class SearchParity(SearchBase):
             for c in self.CASES:
                 a, b = self.find(engine="rg", **c), self.find(engine="python", **c)
                 self.assertEqual({k: a[k] for k in ("files", "total", "truncated")}, {k: b[k] for k in ("files", "total", "truncated")}, (repo, c))
+
+
+class GitBase(Base):
+    GIT = True
+
+    def setUp(self):
+        super().setUp()
+        git(self.proj, "add", "README.md", "src", ".gitignore", "win.txt")
+        git(self.proj, "commit", "-qm", "first commit")
+        self.head = git(self.proj, "rev-parse", "HEAD").stdout.decode().strip()
+
+    def status(self):
+        st, body = self.get("/api/workspace/git/status")
+        self.assertEqual(st, 200, body)
+        return body
+
+    @staticmethod
+    def pairs(items):
+        return sorted((i["path"], i["status"]) for i in items)
+
+    def index(self):
+        return git(self.proj, "diff", "--cached", "--name-status").stdout.decode().split("\n")
+
+
+class GitRead(GitBase):
+    def test_status_separates_staged_unstaged_untracked_and_renames(self):
+        s = self.status()
+        self.assertEqual((s["repo"], s["branch"], s["detached"], s["initial"], s["ahead"], s["behind"], s["upstream"]), (True, "main", False, False, 0, 0, None))
+        self.assertEqual((s["staged"], s["unstaged"], s["conflicted"]), ([], [], []))
+        untracked = dict(self.pairs(s["untracked"]))
+        self.assertEqual(sorted(untracked), [".env", "escape-dir", "escape-link.txt", "inside-link.py", "latin.txt", "logo.bin", "node_modules/lib/index.js"])
+        self.assertEqual([i.get("locked") for i in s["untracked"] if i["path"] == ".env"], [True])                 # يُسرد باسمه مقفلاً
+        self.assertNotIn("build/out.js", untracked)                                      # المتجاهَل لا يظهر
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        (self.proj / "win.txt").unlink()
+        (self.proj / "staged.txt").write_text("مرحلي\n", encoding="utf-8")
+        git(self.proj, "add", "staged.txt")
+        git(self.proj, "mv", "src/app.py", "src/main.py")
+        (self.proj / "staged.txt").write_text("مرحلي ثم معدَّل\n", encoding="utf-8")
+        s = self.status()
+        self.assertEqual(self.pairs(s["staged"]), [("src/main.py", "R"), ("staged.txt", "A")])
+        self.assertEqual([i.get("old_path") for i in s["staged"] if i["status"] == "R"], ["src/app.py"])
+        self.assertEqual(self.pairs(s["unstaged"]), [("README.md", "M"), ("staged.txt", "M"), ("win.txt", "D")])
+        with mock.patch.object(wgit, "MAX_ENTRIES", 2):
+            s = self.status()
+        self.assertEqual((len(s["staged"]) + len(s["unstaged"]) + len(s["untracked"]), s["truncated"]), (2, True))
+
+    def test_conflicts_detached_head_and_ahead_behind(self):
+        git(self.proj, "checkout", "-q", "-b", "feature")
+        (self.proj / "README.md").write_text("من الفرع\n", encoding="utf-8")
+        git(self.proj, "commit", "-qam", "feature change")
+        git(self.proj, "checkout", "-q", "main")
+        (self.proj / "README.md").write_text("من الرئيسي\n", encoding="utf-8")
+        git(self.proj, "commit", "-qam", "main change")
+        git(self.proj, "branch", "-q", "--set-upstream-to=feature", check=False)
+        s = self.status()
+        self.assertEqual((s["upstream"], s["ahead"], s["behind"]), ("feature", 1, 1))
+        git(self.proj, "merge", "feature", check=False)
+        s = self.status()
+        self.assertEqual(self.pairs(s["conflicted"]), [("README.md", "UU")])
+        git(self.proj, "merge", "--abort")
+        git(self.proj, "checkout", "-q", "--detach")
+        s = self.status()
+        self.assertEqual((s["branch"], s["detached"]), (None, True))
+
+    def test_diff_gives_the_patch_and_both_sides(self):
+        (self.proj / "README.md").write_text("# مشروع\n\nسطر معدَّل\n", encoding="utf-8")
+        st, d = self.get("/api/workspace/git/diff", path="README.md")
+        self.assertEqual(st, 200, d)
+        self.assertIn("-سطر ثانٍ\n+سطر معدَّل", d["diff"])
+        self.assertEqual((d["staged"], d["old"], d["new"]), (False, {"exists": True, "content": "# مشروع\n\nسطر ثانٍ\n"}, {"exists": True, "content": "# مشروع\n\nسطر معدَّل\n"}))
+        git(self.proj, "add", "README.md")
+        (self.proj / "README.md").write_text("ثالث\n", encoding="utf-8")
+        st, d = self.get("/api/workspace/git/diff", path="README.md", staged="1")
+        self.assertEqual((d["staged"], d["old"]["content"], d["new"]["content"]), (True, "# مشروع\n\nسطر ثانٍ\n", "# مشروع\n\nسطر معدَّل\n"))       # HEAD مقابل الفهرس
+        st, d = self.get("/api/workspace/git/diff", path="README.md")
+        self.assertEqual((d["old"]["content"], d["new"]["content"]), ("# مشروع\n\nسطر معدَّل\n", "ثالث\n"))                                       # الفهرس مقابل القرص
+        st, d = self.get("/api/workspace/git/diff", path="latin.txt")                    # غير متتبَّع وليس UTF-8
+        self.assertEqual((d["diff"], d["old"], d["new"]), ("", {"exists": False, "content": ""}, {"exists": True, "content": "", "skipped": "encoding"}))
+        self.assertEqual(self.get("/api/workspace/git/diff", path="logo.bin")[1]["new"]["skipped"], "binary")
+        (self.proj / "win.txt").unlink()
+        st, d = self.get("/api/workspace/git/diff", path="win.txt")
+        self.assertEqual((d["old"]["content"], d["new"]["exists"]), ("one\r\ntwo\r\n", False))
+        with mock.patch.object(wgit, "MAX_DIFF_CHARS", 20):
+            d = self.get("/api/workspace/git/diff", path="README.md")[1]
+        self.assertEqual((len(d["diff"]), d["clipped"]), (20, True))
+
+    def test_log_and_branches(self):
+        (self.proj / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+        git(self.proj, "commit", "-qam", "second: تعديل التطبيق")
+        git(self.proj, "branch", "side")
+        st, body = self.get("/api/workspace/git/log")
+        self.assertEqual([c["subject"] for c in body["commits"]], ["second: تعديل التطبيق", "first commit"])
+        c = body["commits"][1]
+        self.assertEqual((c["id"], c["short"], c["author"], c["date"][:2]), (self.head, self.head[:len(c["short"])], "t", "20"))
+        self.assertEqual(len(self.get("/api/workspace/git/log", n="1")[1]["commits"]), 1)
+        self.assertEqual([c["subject"] for c in self.get("/api/workspace/git/log", path="README.md")[1]["commits"]], ["first commit"])
+        self.assertEqual(self.get("/api/workspace/git/log", n="x")[0], 400)
+        st, body = self.get("/api/workspace/git/branches")
+        self.assertEqual((body["current"], sorted(b["name"] for b in body["branches"]), [b["current"] for b in body["branches"] if b["name"] == "main"]),
+                         ("main", ["main", "side"], [True]))
+
+    def test_not_a_repository_and_an_empty_one(self):
+        shutil.rmtree(self.proj / ".git")
+        self.assertEqual(self.status(), {"root": self.root, "repo": False})
+        self.assertEqual((self.get("/api/workspace/git/log")[1]["commits"], self.get("/api/workspace/git/branches")[1]["branches"]), ([], []))
+        self.assertEqual(self.get("/api/workspace/git/diff", path="README.md")[0], 409)
+        for path, body in (("stage", {"all": True}), ("unstage", {"all": True}), ("discard", {"paths": ["README.md"], "confirm": True}), ("commit", {"message": "x"})):
+            self.assertEqual(self.post("/api/workspace/git/" + path, **body)[0], 409, path)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.proj)], check=True)
+        s = self.status()
+        self.assertEqual((s["repo"], s["initial"], s["branch"]), (True, True, "main"))
+        self.assertEqual(self.get("/api/workspace/git/log")[1], {"root": self.root, "repo": True, "commits": []})
+
+    def test_sensitive_and_outside_paths_are_refused(self):
+        (self.proj / ".env").write_text(f"API_KEY={SECRET}-changed\n")
+        git(self.proj, "add", "-f", ".env")
+        for path in (".env", "../outside.txt", ".git/config", str(self.dir / "outside.txt"), "", "."):
+            for staged in ("", "1"):
+                st, body = self.get("/api/workspace/git/diff", path=path, staged=staged)
+                self.assertIn(st, (400, 403), (path, body))
+                self.assertNotIn(SECRET, json.dumps(body, ensure_ascii=False))
+        st, body = self.get("/api/workspace/git/diff", path="escape-link.txt")           # رابط يخرج: طرف القرص لا يُقرأ
+        self.assertEqual(st, 403)
+        self.assertNotIn(SECRET, json.dumps(self.status(), ensure_ascii=False))
+
+
+class GitWrite(GitBase):
+    def test_stage_and_unstage_paths_folders_and_all(self):
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        (self.proj / "src" / "new.py").write_text("n = 1\n", encoding="utf-8")
+        (self.proj / "src" / ".env.local").write_text(SECRET)
+        (self.proj / "win.txt").unlink()
+        st, s = self.post("/api/workspace/git/stage", paths=["README.md"])
+        self.assertEqual((st, self.pairs(s["staged"]), s["changed"]), (200, [("README.md", "M")], 1))
+        st, s = self.post("/api/workspace/git/stage", paths=["src", "win.txt"])              # مجلد: يُفكّ إلى ملفاته، والحساس داخله يُتخطى
+        self.assertEqual(self.pairs(s["staged"]), [("README.md", "M"), ("src/new.py", "A"), ("win.txt", "D")])
+        self.assertEqual(s["skipped"], ["src/.env.local"])
+        st, s = self.post("/api/workspace/git/unstage", paths=["README.md", "win.txt"])
+        self.assertEqual(self.pairs(s["staged"]), [("src/new.py", "A")])
+        st, s = self.post("/api/workspace/git/stage", all=True)
+        staged = dict(self.pairs(s["staged"]))
+        self.assertEqual((staged["README.md"], staged["win.txt"], staged["latin.txt"]), ("M", "D", "A"))
+        self.assertTrue({".env", "src/.env.local"} <= set(s["skipped"]))
+        self.assertFalse({".env", "src/.env.local", "build/out.js"} & set(staged))        # لا حساس ولا متجاهَل في الفهرس
+        st, s = self.post("/api/workspace/git/unstage", all=True)
+        self.assertEqual(s["staged"], [])
+        git(self.proj, "add", "-f", ".env")                                              # رُحِّل من الطرفية: إخراجه من الفهرس مسموح
+        st, s = self.post("/api/workspace/git/unstage", paths=[".env"])
+        self.assertEqual((st, s["staged"]), (200, []))
+
+    def test_unstage_in_a_repository_without_commits(self):
+        shutil.rmtree(self.proj / ".git")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.proj)], check=True)
+        st, s = self.post("/api/workspace/git/stage", paths=["README.md", "src"])
+        self.assertEqual(self.pairs(s["staged"]), [("README.md", "A"), ("src/app.py", "A"), ("src/pkg/util.py", "A")])
+        st, s = self.post("/api/workspace/git/unstage", paths=["src"])
+        self.assertEqual((st, self.pairs(s["staged"]), (self.proj / "src" / "app.py").exists()), (200, [("README.md", "A")], True))
+
+    def test_discard_needs_confirmation_and_untracked_needs_its_own_flag(self):
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        (self.proj / "scratch.txt").write_text("مسودة\n", encoding="utf-8")
+        before = self.snapshot()
+        st, body = self.post("/api/workspace/git/discard", paths=["README.md", "scratch.txt"])
+        self.assertEqual((st, body["detail"]["needs_confirm"], body["detail"]["tracked"], body["detail"]["untracked"]), (409, True, ["README.md"], ["scratch.txt"]))
+        st, body = self.post("/api/workspace/git/discard", paths=["README.md", "scratch.txt"], confirm=True)
+        self.assertEqual((st, body["detail"]["needs_untracked"], body["detail"]["untracked"]), (409, True, ["scratch.txt"]))
+        self.assertEqual(self.post("/api/workspace/git/discard", paths=["README.md"], confirm="true")[0], 409)
+        self.assertEqual(self.snapshot(), before)                                        # لا شيء تغيّر في المحاولات الثلاث
+        st, s = self.post("/api/workspace/git/discard", paths=["README.md"], confirm=True)
+        self.assertEqual((st, (self.proj / "README.md").read_text(encoding="utf-8"), (self.proj / "scratch.txt").exists()), (200, "# مشروع\n\nسطر ثانٍ\n", True))
+        st, s = self.post("/api/workspace/git/discard", paths=["scratch.txt"], confirm=True, untracked=True)
+        self.assertEqual((st, (self.proj / "scratch.txt").exists(), self.pairs(s["unstaged"])), (200, False, []))
+        self.assertEqual(git(self.proj, "rev-parse", "HEAD").stdout.decode().strip(), self.head)          # التاريخ لم يُمس
+
+    def test_commit(self):
+        self.assertEqual(self.post("/api/workspace/git/commit", message="لا شيء")[0], 409)                  # لا مرحلي
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        (self.proj / "src" / "app.py").write_text("y = 2\n", encoding="utf-8")
+        self.post("/api/workspace/git/stage", paths=["README.md"])
+        for bad in ("", "   ", None, 5, "x" * (wgit.MAX_MESSAGE + 1), "a\x00b"):
+            self.assertEqual(self.post("/api/workspace/git/commit", message=bad)[0], 400, repr(bad)[:20])
+        st, s = self.post("/api/workspace/git/commit", message="  --amend -m حقن؟ $(touch pwned)\n\nجسم الرسالة  ")
+        self.assertEqual((st, s["files"], s["staged"], self.pairs(s["unstaged"])), (200, 1, [], [("src/app.py", "M")]))       # غير المرحلي يبقى
+        log = git(self.proj, "log", "--pretty=format:%H%x1f%B%x1e").stdout.decode().split("\x1e")
+        self.assertEqual(len([x for x in log if x.strip()]), 2)                          # التزام جديد فوق الأول، لا تعديل له
+        self.assertEqual(log[0].split("\x1f")[1].strip(), "--amend -m حقن؟ $(touch pwned)\n\nجسم الرسالة")
+        self.assertEqual((s["commit"]["id"], s["commit"]["subject"]), (log[0].split("\x1f")[0].strip(), "--amend -m حقن؟ $(touch pwned)"))
+        self.assertEqual(git(self.proj, "rev-parse", "HEAD~1").stdout.decode().strip(), self.head)
+        self.assertFalse((self.proj / "pwned").exists())
+
+    def test_a_failing_hook_reports_and_commits_nothing(self):
+        hook = self.proj / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!" + sys.executable + "\nimport sys\nsys.stderr.write('lint failed: خطأ')\nsys.exit(1)\n", encoding="utf-8")
+        hook.chmod(0o755)
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        self.post("/api/workspace/git/stage", paths=["README.md"])
+        st, body = self.post("/api/workspace/git/commit", message="محاولة")
+        self.assertEqual((st, "lint failed" in body["detail"]), (409, True))
+        self.assertEqual(git(self.proj, "rev-parse", "HEAD").stdout.decode().strip(), self.head)
+
+    def test_paths_are_literal_and_guarded(self):
+        (self.proj / "*.md").write_text("نجمة\n", encoding="utf-8")
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        (self.proj / "-A").write_text("راية؟\n", encoding="utf-8")
+        st, s = self.post("/api/workspace/git/stage", paths=["*.md"])                         # اسم ملف حرفي لا نمط
+        self.assertEqual(self.pairs(s["staged"]), [("*.md", "A")])
+        st, s = self.post("/api/workspace/git/stage", paths=["-A"])                           # اسم يشبه راية: بعد ‎--‎
+        self.assertEqual(self.pairs(s["staged"]), [("*.md", "A"), ("-A", "A")])
+        before = self.index()
+        for path in ("../outside.txt", ".git/config", str(self.dir / "outside.txt"), ".", "", "a\x00b", ".env", "src/../.env"):
+            for op, extra in (("stage", {}), ("discard", {"confirm": True, "untracked": True})):
+                st, body = self.post("/api/workspace/git/" + op, paths=[path], **extra)
+                self.assertIn(st, (400, 403), (op, path, body))
+        for op in ("stage", "unstage", "discard"):
+            for bad in (None, [], "README.md", ["a"] * (wgit.MAX_PATHS + 1)):
+                self.assertEqual(self.post("/api/workspace/git/" + op, paths=bad, confirm=True)[0], 400, (op, str(bad)[:20]))
+        self.assertEqual(self.index(), before)
+        self.assertTrue((self.proj / ".env").exists() and (self.dir / "outside.txt").exists())
+
+    def test_the_loop_blocks_git_writes_and_a_subfolder_root_cannot_commit_outside_itself(self):
+        (self.proj / "README.md").write_text("معدَّل\n", encoding="utf-8")
+        self.loop = True
+        for op, body in (("stage", {"all": True}), ("unstage", {"all": True}), ("discard", {"paths": ["README.md"], "confirm": True}), ("commit", {"message": "x"})):
+            st, err = self.post("/api/workspace/git/" + op, **body)
+            self.assertEqual((st, "handoff" in err["detail"]), (409, True), op)
+        self.assertEqual(self.status()["staged"], [])                                    # والقراءة تعمل
+        self.loop = False
+        self.registered.append({"root": str(self.proj / "src"), "source": "folder"})          # جذر هو مجلد فرعي من المستودع
+        sub = str(self.proj / "src")
+        (self.proj / "src" / "app.py").write_text("z = 3\n", encoding="utf-8")
+        st, s, _ = asgi(self.app, "GET", "/api/workspace/git/status", query={"root": sub})
+        self.assertEqual((s["prefix"], self.pairs(s["unstaged"])), ("src/", [("app.py", "M")]))             # مساراته نسبةً إليه، وما خارجه لا يظهر
+        git(self.proj, "add", "README.md")
+        asgi(self.app, "POST", "/api/workspace/git/stage", {"root": sub, "paths": ["app.py"]}, headers=HUB_HEADER)
+        st, err, _ = asgi(self.app, "POST", "/api/workspace/git/commit", {"root": sub, "message": "من المجلد الفرعي"}, headers=HUB_HEADER)
+        self.assertEqual((st, "خارج هذا المجلد" in err["detail"]), (409, True))
+        git(self.proj, "restore", "--staged", "README.md")
+        st, s, _ = asgi(self.app, "POST", "/api/workspace/git/commit", {"root": sub, "message": "من المجلد الفرعي"}, headers=HUB_HEADER)
+        self.assertEqual((st, s["files"]), (200, 1))
+
+    def test_no_history_rewriting_or_network_command_exists_in_the_code(self):
+        """AC-1.5 — فحص ثابت: الأوامر الفرعية المستعملة قائمة مغلقة، ولا راية خطرة في أي مكان من الوحدة."""
+        tree = ast.parse(Path(HUB, "workspace", "git.py").read_text(encoding="utf-8"))
+        used = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.List) and n.elts and isinstance(n.elts[0], ast.Constant) and isinstance(n.elts[0].value, str) and n.elts[0].value[:1].isalpha() \
+                    and n.elts[0].value not in (".",):
+                used.add(n.elts[0].value)
+        self.assertEqual(used, {"rev-parse", "status", "show", "diff", "log", "for-each-ref", "ls-files", "add", "restore", "rm", "commit"})
+        strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) < 40}
+        for banned in ("push", "pull", "fetch", "reset", "rebase", "clean", "checkout", "switch", "merge", "stash", "--amend", "--force", "-f", "--hard",
+                       "--no-verify", "filter-branch", "gc", "config", "remote", "clone", "-D", "tag", "cherry-pick", "revert", "apply", "am", "worktree"):
+            self.assertNotIn(banned, strings, banned)
+        self.assertNotIn("shell=True", Path(HUB, "workspace", "git.py").read_text(encoding="utf-8"))
 
 
 class Boundaries(unittest.TestCase):

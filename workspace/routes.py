@@ -74,4 +74,41 @@ def build_router(roots: Callable[[], list], loop_running: Optional[Callable[[str
         return await run(ws.search.search, b.get("root"), b.get("query"), b.get("regex") is True, b.get("case") is True, b.get("word") is True,
                          b.get("include"), b.get("exclude"), b.get("context"), b.get("limit"), b.get("path") or ".", b.get("engine"))
 
+    # ── Git: القراءة، ثم الكتابة بطلب صريح ───────────────────────────────────────────────────────────────
+    @router.get("/api/workspace/git/status")
+    async def git_status(root: str = ""):
+        return await run(ws.git.status, root)
+
+    @router.get("/api/workspace/git/diff")
+    async def git_diff(root: str = "", path: str = "", staged: str = ""):
+        return await run(ws.git.diff, root, path, staged in ("1", "true"))
+
+    @router.get("/api/workspace/git/log")
+    async def git_log(root: str = "", n: str = "30", path: str = ""):
+        return await run(ws.git.log, root, n, path or None)
+
+    @router.get("/api/workspace/git/branches")
+    async def git_branches(root: str = ""):
+        return await run(ws.git.branches, root)
+
+    @router.post("/api/workspace/git/stage")
+    async def git_stage(request: Request):
+        b = await body_of(request)
+        return await run(ws.git.stage, b.get("root"), b.get("paths"), b.get("all") is True)
+
+    @router.post("/api/workspace/git/unstage")
+    async def git_unstage(request: Request):
+        b = await body_of(request)
+        return await run(ws.git.unstage, b.get("root"), b.get("paths"), b.get("all") is True)
+
+    @router.post("/api/workspace/git/discard")
+    async def git_discard(request: Request):
+        b = await body_of(request)
+        return await run(ws.git.discard, b.get("root"), b.get("paths"), b.get("confirm") is True, b.get("untracked") is True)
+
+    @router.post("/api/workspace/git/commit")
+    async def git_commit(request: Request):
+        b = await body_of(request)
+        return await run(ws.git.commit, b.get("root"), b.get("message"))
+
     return router

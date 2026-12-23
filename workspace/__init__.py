@@ -3,6 +3,7 @@
 - ‎roots.py‎    الجذور المسموحة وحارس الحلقة.
 - ‎files.py‎    الشجرة الكسولة، القراءة، الكتابة بفحص تعارض، الإنشاء وإعادة التسمية والحذف.
 - ‎search.py‎   بحث نصي بمحرّكين (‎ripgrep‎ وبديل قياسي) وشكل نتيجة واحد.
+- ‎git.py‎      الحالة والفرق والسجل والفروع، ثم الترحيل والتراجع والالتزام بطلب صريح.
 - ‎routes.py‎   مسارات ‎/api/workspace/*‎.
 
 حزمة طرفية: تعتمد على ‎project_tools.py‎ وحده (حراس المسارات والعمليات)، ولا تستورد ‎chat_module‎ ولا ‎server‎ ولا ‎agent/‎
@@ -13,6 +14,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from .files import Files
+from .git import Git
 from .roots import Roots, WorkspaceError
 from .search import Search
 
@@ -26,3 +28,4 @@ class Workspace:
         self.roots = Roots(provider, loop_running)
         self.files = Files(self.roots)
         self.search = Search(self.roots)
+        self.git = Git(self.roots, self.files)
