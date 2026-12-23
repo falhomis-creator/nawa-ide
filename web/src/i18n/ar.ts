@@ -38,7 +38,7 @@ export const ar = {
 
   'welcome.title': 'مساحة الكود',
   'welcome.body': 'افتح ملفاً من الشجرة، أو ابحث في المشروع، أو راجع تغييرات Git. الطرفية في الدرج السفلي.',
-  'welcome.keys': 'Ctrl+S للحفظ',
+  'welcome.keys': 'Ctrl+S للحفظ · Ctrl+K لتعديل الأسطر المحددة بالذكاء',
 
   'status.position': 'سطر {line}، عمود {col}',
   'status.noRepo': 'ليس مستودع Git',
@@ -77,6 +77,19 @@ export const ar = {
   'editor.close.body': 'إغلاق التبويب يتجاهلها.',
   'editor.close.discard': 'إغلاق بلا حفظ',
   'editor.gone': 'الملف لم يعد موجوداً على القرص',
+  'inline.title': 'تعديل مضمَّن بالذكاء',
+  'inline.placeholder': 'ماذا تريد أن يتغيّر في الأسطر المحددة؟',
+  'inline.account': 'الحساب',
+  'inline.account.default': 'حساب المحادثة الافتراضي',
+  'inline.send': 'اقترح',
+  'inline.stop': 'إيقاف',
+  'inline.streaming': 'يكتب الاقتراح…',
+  'inline.applying': 'نقطة استرجاع ثم كتابة…',
+  'inline.accept': 'قبول',
+  'inline.reject': 'رفض',
+  'inline.retry': 'اقتراح آخر',
+  'inline.saveFirst': 'احفظ الملف أولاً: التعديل المضمَّن يعمل على النسخة المحفوظة',
+  'inline.applied': 'طُبّق التعديل · نقطة الاسترجاع {id}',
 
   'conflict.title': 'تغيّر «{name}» على القرص',
   'conflict.body': 'شيء آخر عدّل الملف بعد أن فتحته. اختر ما تفعله بنسختك:',

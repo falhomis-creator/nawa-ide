@@ -74,6 +74,18 @@ async function reload(b: Buffer): Promise<void> {
   markDirty(b.tab, false);
 }
 
+/** The hub wrote this file itself (an accepted Ctrl+K proposal): take its content and sha as the saved state. The
+ *  change goes through the undo stack, so Ctrl+Z still brings the old lines back (as an unsaved edit). */
+export function adopt(tab: string, content: string, sha: string, line?: number): void {
+  const b = buffers.get(tab);
+  if (!b) return;
+  if (b.model.getValue() !== content) b.model.pushEditOperations([], [{ range: b.model.getFullModelRange(), text: content }], () => null);
+  b.sha = sha;
+  b.savedVersion = b.model.getAlternativeVersionId();
+  markDirty(tab, false);
+  if (line) setState({ reveal: { tab, line: Math.min(line, b.model.getLineCount()), seq: Date.now() } });
+}
+
 function accepted(b: Buffer, version: number, sha: string): void {
   b.sha = sha;
   b.savedVersion = version;

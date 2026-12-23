@@ -762,6 +762,86 @@ class IdeGitTerminal(unittest.TestCase):
                 self.assertTrue([n for n in names if n.startswith(prefix) and n.endswith(".js")], prefix)
 
 
+class IdeInlineEdit(unittest.TestCase):
+    """004 المهمة 9 — عقود ‎Ctrl+K‎ في الواجهة: الاقتراح معاينة فقط، والكتابة للخادم وحده بعد «قبول»."""
+
+    def test_shortcut_opens_the_box_on_whole_lines(self):
+        area = web("editor/EditorArea.tsx")
+        self.assertIn("ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => {", area)
+        self.assertIn("setInline((now) => now ?? { tab: open, ...lines, nonce: Date.now() });", area)     # مربّع واحد في المرة
+        self.assertIn("setInline(null); // a proposal belongs to the tab it was asked in", area)
+        ik = web("editor/InlineEdit.tsx")
+        self.assertIn("sel.endLineNumber > sel.startLineNumber && sel.endColumn === 1 ? sel.endLineNumber - 1 : sel.endLineNumber", ik)
+        self.assertIn("editor.updateOptions({ readOnly: true });", ik)                           # الأسطر لا تتحرك تحت المعاينة
+        self.assertGreaterEqual(ik.count("editor.updateOptions({ readOnly: false });"), 1)
+
+    def test_proposal_is_a_preview_and_only_accept_writes(self):
+        ik = web("editor/InlineEdit.tsx")
+        propose = ik[ik.index("const propose = async"):ik.index("const apply = async")]
+        apply = ik[ik.index("const apply = async"):ik.index("const busy = ")]
+        self.assertIn("if (tab.dirty && !(await save(tab.id))) return setError(t('inline.saveFirst'));", propose)   # الاقتراح على النسخة المحفوظة
+        self.assertIn("expect_sha: b.sha, start_line: start, end_line: end, instruction: text", propose)
+        self.assertNotIn("inlineApply", propose)
+        self.assertEqual(ik.count("ws.inlineApply("), 1)
+        self.assertIn("expect_sha: p.sha, start_line: p.start_line, end_line: p.end_line, replacement: p.replacement", apply)
+        self.assertLess(apply.index("ws.inlineApply("), apply.index("adopt(tab.id, done.content, done.sha"))        # المحرر يأخذ ما كتبه الخادم
+        for banned in ("ws.writeFile", "pushEditOperations", "executeEdits", "setValue("):
+            self.assertNotIn(banned, ik, banned)                                                  # المكوّن لا يكتب ملفاً ولا يعدّل المخزن بنفسه
+        close = ik[ik.index("const close = "):ik.index("const propose = async")]
+        self.assertNotIn("inlineApply", close)                                                    # الرفض لا يطلب شيئاً من الخادم
+        self.assertIn("abort.current?.abort();", ik)                                              # الإغلاق يلغي البث الجاري
+        self.assertIn("p.clear();", ik)
+        self.assertIn("toast('ok', t('inline.applied', { id: done.checkpoint_id }));", apply)      # نقطة الاسترجاع تُسمّى للمالك
+        buffers = web("editor/buffers.ts")
+        adopt = buffers[buffers.index("export function adopt("):buffers.index("function accepted(")]
+        self.assertIn("b.sha = sha;", adopt)
+        self.assertIn("markDirty(tab, false);", adopt)
+
+    def test_inline_diff_is_drawn_inside_the_editor(self):
+        ik = web("editor/InlineEdit.tsx")
+        self.assertIn("export function lineDiff(old: string[], next: string[]): Hunks", ik)
+        self.assertIn("className: 'ik-del'", ik)
+        self.assertIn("dom.className = 'ik-add';", ik)
+        self.assertIn("acc.addZone({ afterLineNumber: this.start - 1 + run.after, heightInLines: run.lines.length, domNode: dom })", ik)
+        self.assertIn("row.textContent = line", ik)                                               # نص النموذج لا يُحقن HTML
+        self.assertNotIn("innerHTML", ik)
+        self.assertIn("preview.current?.stream(got);", ik)                                        # حيّ أثناء البث
+        self.assertIn("preview.current?.settle(d.replacement);", ik)
+        css = web("app/app.css")
+        for rule in (".ik-del { background: var(--err-bg); }", ".ik-add { background: var(--ok-bg);"):
+            self.assertIn(rule, css)
+
+    def test_api_wrappers_and_stream_helper(self):
+        api = web("api/workspace.ts")
+        self.assertIn("postStream('/api/agent/inline-edit', body, on, signal)", api)
+        self.assertIn("post<InlineApplied>('/api/agent/inline-edit/apply', body)", api)
+        client = web("api/client.ts")
+        helper = client[client.index("export async function postStream("):client.index("export function b64ToBytes(")]
+        self.assertIn("'X-Claude-Hub': '1'", helper)                                              # حارس اللوحة على طلب البث أيضاً
+        self.assertIn("if (!res.ok || !res.body) {", helper)                                      # رفض الحراس خطأ HTTP عادي قبل البث
+        self.assertIn("throw new ApiError(res.status,", helper)
+        self.assertIn("signal,", helper)
+        ik = web("editor/InlineEdit.tsx")
+        self.assertIn("localStorage.getItem(ACCOUNT_KEY)", ik)
+        self.assertIn("const ACCOUNT_KEY = 'nawa.ide.inlineAccount';", ik)
+        self.assertNotIn("api_key", ik)
+        self.assertNotIn("key_hint", api)                                                         # لا شيء عن المفاتيح في واجهة IDE
+
+    def test_built_chunk_carries_the_feature(self):
+        dist = WEB / "dist" / "assets"
+        if not dist.is_dir():
+            self.skipTest("لا بناء بعد (bash bin/build_ide.sh)")
+        editor = [p for p in dist.iterdir() if p.name.startswith("EditorArea-") and p.name.endswith(".js")]
+        self.assertEqual(len(editor), 1)
+        text = editor[0].read_text(encoding="utf-8", errors="replace")
+        self.assertIn("ik-add", text)
+        self.assertIn("ik-del", text)
+        index = max((p for p in dist.iterdir() if p.name.startswith("index-") and p.name.endswith(".js")), key=lambda p: p.stat().st_size)
+        index = index.read_text(encoding="utf-8", errors="replace")
+        self.assertNotIn("ik-add", index)                                                         # مع المحرر الكسول، لا في الحزمة الأولى
+        self.assertIn("/api/agent/inline-edit/apply", text + index)                               # أغلفة الطلبات في الحزمة المشتركة
+
+
 class Syntax(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node غير مثبت")
     def test_every_static_script_parses(self):

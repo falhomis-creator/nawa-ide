@@ -39,7 +39,7 @@ export const en: Record<Key, string> = {
 
   'welcome.title': 'Code workspace',
   'welcome.body': 'Open a file from the tree, search the project, or review Git changes. The terminal lives in the bottom drawer.',
-  'welcome.keys': 'Ctrl+S to save',
+  'welcome.keys': 'Ctrl+S to save · Ctrl+K to edit the selected lines with AI',
 
   'status.position': 'Ln {line}, Col {col}',
   'status.noRepo': 'Not a Git repository',
@@ -78,6 +78,19 @@ export const en: Record<Key, string> = {
   'editor.close.body': 'Closing the tab discards them.',
   'editor.close.discard': 'Close without saving',
   'editor.gone': 'The file no longer exists on disk',
+  'inline.title': 'Inline AI edit',
+  'inline.placeholder': 'What should change in the selected lines?',
+  'inline.account': 'Account',
+  'inline.account.default': 'Default chat account',
+  'inline.send': 'Propose',
+  'inline.stop': 'Stop',
+  'inline.streaming': 'Writing the proposal…',
+  'inline.applying': 'Checkpoint, then write…',
+  'inline.accept': 'Accept',
+  'inline.reject': 'Reject',
+  'inline.retry': 'Another proposal',
+  'inline.saveFirst': 'Save the file first: inline edit works on the saved copy',
+  'inline.applied': 'Edit applied · checkpoint {id}',
 
   'conflict.title': '“{name}” changed on disk',
   'conflict.body': 'Something else modified the file after you opened it. Choose what to do with your copy:',

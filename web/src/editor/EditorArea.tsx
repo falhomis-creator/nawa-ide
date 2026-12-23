@@ -6,6 +6,7 @@ import { setState, useStore, type Tab } from '../app/store';
 import { Busy, Empty, Icon } from '../app/ui';
 import { bufferOf, load, requestClose, save } from './buffers';
 import { DiffView } from './Diff';
+import { InlineEdit, linesOf, type InlineTarget } from './InlineEdit';
 import { applyTheme, BASE_OPTIONS, monaco } from './monaco';
 
 type Phase = { kind: 'idle' | 'loading' | 'ready' } | { kind: 'blocked'; reason: 'large' | 'binary' | 'encoding' } | { kind: 'error'; message: string };
@@ -66,8 +67,11 @@ function FileStage({ tab }: { tab: Tab | null }) {
   const shown = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [attempt, setAttempt] = useState(0);
+  const [inline, setInline] = useState<InlineTarget | null>(null);
   const reveal = useStore((s) => s.reveal);
   const id = tab?.id ?? null;
+  const current = useRef<Tab | null>(tab);
+  current.current = tab;
 
   const stash = () => {
     const b = shown.current ? bufferOf(shown.current) : undefined;
@@ -86,6 +90,12 @@ function FileStage({ tab }: { tab: Tab | null }) {
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       if (shown.current) void save(shown.current);
     });
+    // Ctrl+K: inline edit of the selected lines (the line under the cursor when nothing is selected)
+    ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => {
+      const lines = linesOf(ed);
+      const open = current.current;
+      if (lines && open && shown.current === open.id) setInline((now) => now ?? { tab: open, ...lines, nonce: Date.now() });
+    });
     const sub = ed.onDidChangeCursorPosition(publish);
     return () => {
       stash();
@@ -102,6 +112,7 @@ function FileStage({ tab }: { tab: Tab | null }) {
     if (!ed) return;
     stash();
     shown.current = null;
+    setInline(null); // a proposal belongs to the tab it was asked in
     if (!tab) {
       ed.setModel(null);
       setPhase({ kind: 'idle' });
@@ -145,6 +156,9 @@ function FileStage({ tab }: { tab: Tab | null }) {
   return (
     <>
       <div className="code-host" ref={host} style={{ visibility: hidden ? 'hidden' : 'visible' }} />
+      {inline && editor.current && tab && inline.tab.id === tab.id && phase.kind === 'ready' ? (
+        <InlineEdit key={inline.nonce} editor={editor.current} target={inline} onClose={() => setInline(null)} />
+      ) : null}
       {tab && phase.kind === 'loading' ? <Busy text={t('editor.loading')} /> : null}
       {tab && phase.kind === 'blocked' ? <Empty title={tab.title}><p>{t(`editor.${phase.reason}`)}</p></Empty> : null}
       {tab && phase.kind === 'error' ? (

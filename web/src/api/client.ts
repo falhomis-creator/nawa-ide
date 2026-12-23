@@ -87,6 +87,58 @@ export function sse(path: string, query: Query, on: Record<string, (data: any) =
   };
 }
 
+/** POST whose answer is a server-sent event stream (EventSource cannot POST). Guards answer with a plain HTTP error
+ *  before the stream starts, exactly like `api`; resolves when the stream ends. */
+export async function postStream(path: string, body: unknown, on: Record<string, (data: any) => void>, signal?: AbortSignal): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(urlOf(path), {
+      method: 'POST',
+      headers: { 'X-Claude-Hub': '1', 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    throw new ApiError(0, (e as Error).message || 'network');
+  }
+  if (!res.ok || !res.body) {
+    let detail: unknown = null;
+    try {
+      detail = ((await res.json()) as { detail?: unknown }).detail ?? null;
+    } catch {
+      detail = null;
+    }
+    throw new ApiError(res.status, typeof detail === 'string' && detail ? detail : res.statusText || String(res.status), detail);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const frames = pending.split('\n\n');
+    pending = frames.pop() ?? '';
+    for (const frame of frames) {
+      let name = '';
+      let data = '';
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event: ')) name = line.slice(7);
+        else if (line.startsWith('data: ')) data += line.slice(6);
+      }
+      if (!name || !on[name]) continue;
+      try {
+        on[name](JSON.parse(data));
+      } catch {
+        // a frame that is not JSON is skipped
+      }
+    }
+    if (done) return;
+  }
+}
+
 export function b64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);

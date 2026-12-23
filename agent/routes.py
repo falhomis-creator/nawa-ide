@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 import project_tools as ptools
 
-from . import checkpoints, compaction, mentions, modes, repomap, speckit, speckit_run
+from . import checkpoints, compaction, inline_edit, mentions, modes, repomap, speckit, speckit_run
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 VERIFY_POLL_S = 1.0             # انتظار جديد المخرج في بث التحقق
@@ -44,7 +44,7 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
     async def run(fn, *a, **kw):
         try:
             return await run_in_threadpool(lambda: fn(*a, **kw))
-        except (checkpoints.CheckpointError, speckit.SpecKitError, compaction.CompactionError) as e:
+        except (checkpoints.CheckpointError, speckit.SpecKitError, compaction.CompactionError, inline_edit.InlineEditError) as e:
             raise HTTPException(e.status, getattr(e, "detail", None) or str(e))
         except ptools.ToolError as e:
             raise HTTPException(400, str(e))
@@ -67,6 +67,8 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
         if not dry and busy(cp["root"]):
             raise checkpoints.CheckpointError("تُولَّد إجابة الآن على هذا المجلد؛ أوقفها أو انتظر ثم استرجع", 409)
         return store.restore(cid, body.get("paths"), dry)
+
+    inline = inline_edit.InlineEdit(chat, kit, busy)
 
     # ── ملفا الواجهة: منتقي الوضع والنقاط (window.HubAgent) وبطاقة Progress (window.HubSpecKit) ─────────────
     def ui(name: str):
@@ -201,5 +203,29 @@ def build_router(chat, list_projects=None, loop_running=None) -> APIRouter:
                     yield b": ping\n\n"
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    router.speckit, router.speckit_runner = kit, runner
+    # ── التعديل المضمَّن ‎Ctrl+K‎ (004): اقتراح مبثوث بلا أدوات، ثم تطبيق بنقطة استرجاع ───────────────────────
+    @router.post("/api/agent/inline-edit")
+    async def inline_propose(request: Request):
+        """SSE: ‎start‎ ثم ‎delta {text}‎ ثم ‎done‎ بالنص البديل (أو ‎error‎). الحراس كلها تُرفض بحالة HTTP قبل بدء البث."""
+        feed = inline.feed(await run(inline.prepare, await body_of(request)))
+
+        async def gen():
+            try:
+                while True:
+                    ev = await run_in_threadpool(feed.next, 15.0)
+                    if ev is None:
+                        yield b": ping\n\n"
+                        continue
+                    yield f"event: {ev[0]}\ndata: {json.dumps(ev[1], ensure_ascii=False)}\n\n".encode("utf-8")
+                    if ev[0] in ("done", "error"):
+                        return
+            finally:
+                feed.stop()                 # انقطع العميل أو رفض المالك ⇒ يُلغى نداء المزوّد
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @router.post("/api/agent/inline-edit/apply")
+    async def inline_apply(request: Request):
+        return await run(inline.apply, await body_of(request))
+
+    router.speckit, router.speckit_runner, router.inline_edit = kit, runner, inline
     return router

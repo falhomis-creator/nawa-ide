@@ -6,6 +6,7 @@
 - Regression: بلا ‎agent_mode‎ ولا حقول 002، كل مزوّد يتصرف كما قبلها.
 - FourPillars (003 T097): الركائز الأربع للمواصفة 003 في محادثة واحدة: مزامنة من الإضافة ← ‎@archive‎ و ‎@file‎ وذاكرة بمصدرها
   ← أداة MCP ← ضغط غير متلف وتراجع.
+- InlineEditFlow (004 T9): ‎Ctrl+K‎ على مشروع مسجَّل: اقتراح بلا أدوات ← قبول ← نقطة استرجاع ← استرجاع، والحراس وحارس اللوحة.
 - Boundaries: أحجام الملفات، اتجاه الاستيرادات، ربط الطقوم في البوابة، وخلو الفرع من الأسرار وملفات ‎data/‎.
 
 التشغيل: ‎.venv/bin/python -W ignore -m unittest tests.test_e2e‎
@@ -284,6 +285,80 @@ class FourPillars(tm.EngineBase):
             origins = dict(con.execute("SELECT uuid, origin FROM conversations WHERE uuid IN (?, ?)", (uid, self.CX)).fetchall())
         self.assertEqual(origins, {uid: "hub", self.CX: "sync"})
         self.assertEqual(len(self.rows(uid)), 12)
+
+
+class InlineEditFlow(ts.BridgeBase):
+    """004 المهمة 9 — ‎Ctrl+K‎ من طرف إلى طرف على مشروع مسجَّل: اقتراح مبثوث ⇒ قبول ⇒ نقطة استرجاع ⇒ استرجاع.
+    حلقة handoff تمنعه، والحراس ترفض قبل أي نداء للمزوّد، و ‎HANDOFF.md‎ و ‎.claude/‎ لا تتغير (يفحصها ‎BridgeBase‎)."""
+
+    def events(self, raw):
+        out = []
+        for chunk in raw.decode("utf-8").split("\n\n"):
+            rows = dict(r.split(": ", 1) for r in chunk.split("\n") if ": " in r and not r.startswith(":"))
+            if "event" in rows:
+                out.append((rows["event"], json.loads(rows["data"])))
+        return out
+
+    def test_propose_accept_then_restore(self):
+        target = self.root / self.NEW
+        target.write_text("GUARD = False\nOTHER = 1\n")
+        src, ref = self.account("openai", [self.e.fp.oa_text("GUARD = True")])
+        body = {"root": str(self.root), "path": self.NEW, "expect_sha": hashlib.sha256(target.read_bytes()).hexdigest(),
+                "start_line": 1, "end_line": 1, "instruction": "فعّل الحارس", "account": ref, "model": "m-a"}
+        st, raw = self.e.tc.call(self.app, "POST", "/api/agent/inline-edit", json.dumps(body))
+        ev = self.events(raw)
+        self.assertEqual((st, ev[0][0], ev[-1][0], ev[-1][1]["replacement"]), (200, "start", "done", "GUARD = True"))
+        self.assertEqual(target.read_text(), "GUARD = False\nOTHER = 1\n")                  # الاقتراح وحده لا يكتب
+        sent = src.posts()[-1]["body"]
+        self.assertNotIn("tools", sent)                                                    # بلا أدوات: لا حلقة ولا موافقات
+        self.assertEqual(self.http_checkpoints(), [])
+        done = ev[-1][1]
+        st, d = self.send("/api/agent/inline-edit/apply", {**body, "expect_sha": done["sha"], "replacement": done["replacement"]})
+        self.assertEqual((st, target.read_text(), d["sha"]), (200, "GUARD = True\nOTHER = 1\n", hashlib.sha256(target.read_bytes()).hexdigest()))
+        self.assertEqual(self.http_checkpoints(), [d["checkpoint_id"]])                    # AC-2.5
+        st, res = self.post(f"/api/agent/checkpoints/{d['checkpoint_id']}/restore")
+        self.assertEqual((st, res["restored"], target.read_text()), (200, [self.NEW], "GUARD = False\nOTHER = 1\n"))
+        self.assertEqual(len(src.posts()), 1)
+
+    def send(self, path, body, app=None, headers=()):
+        st, raw = self.e.tc.call(app or self.app, "POST", path, json.dumps(body), headers=headers)
+        return st, json.loads(raw or b"null")
+
+    def http_checkpoints(self):
+        st, raw = self.e.tc.call(self.app, "GET", "/api/agent/checkpoints", query=urllib.parse.urlencode({"root": str(self.root)}))
+        return [i["id"] for i in json.loads(raw)["items"] if (i.get("label") or "").startswith("Ctrl+K")]
+
+    def test_guards_hold_on_a_registered_project(self):
+        target = self.root / self.NEW
+        target.write_text("GUARD = False\n")
+        src, ref = self.account("openai", [self.e.fp.oa_text("GUARD = True")])
+        sha = hashlib.sha256(target.read_bytes()).hexdigest()
+        base = {"root": str(self.root), "path": self.NEW, "expect_sha": sha, "start_line": 1, "end_line": 1, "instruction": "x", "account": ref, "model": "m-a"}
+        (self.root / ".env").write_text("TOKEN=" + ta.SECRET + "\n")
+        env_sha = hashlib.sha256((self.root / ".env").read_bytes()).hexdigest()
+        for extra, status in (({"path": ".env", "expect_sha": env_sha}, 403), ({"path": "../proj/README.md"}, 403), ({"path": ".git/config"}, 403),
+                              ({"root": str(self.dir)}, 404), ({"expect_sha": "0" * 64}, 409)):
+            for path in ("/api/agent/inline-edit", "/api/agent/inline-edit/apply"):
+                st, raw = self.e.tc.call(self.app, "POST", path, json.dumps({**base, **extra, "replacement": "GUARD = True"}))
+                self.assertEqual(st, status, (path, extra, raw[:200]))
+                self.assertNotIn(ta.SECRET.encode(), raw)
+        self.running.add(os.path.realpath(self.root))                                      # OD-004.18: الحلقة تعمل على الجذر
+        for path in ("/api/agent/inline-edit", "/api/agent/inline-edit/apply"):
+            st, raw = self.e.tc.call(self.app, "POST", path, json.dumps({**base, "replacement": "GUARD = True"}))
+            self.assertEqual(st, 409, path)
+        self.running.clear()
+        self.assertEqual((src.posts(), target.read_text(), self.http_checkpoints()), ([], "GUARD = False\n", []))
+
+    def test_routes_on_the_server_app_need_the_panel_header(self):
+        import server
+        for path in ("/api/agent/inline-edit", "/api/agent/inline-edit/apply"):
+            self.assertEqual(self.send(path, {"root": str(self.root), "path": self.NEW}, app=server.app)[0], 403, path)     # بلا ‎X-Claude-Hub‎
+            st, _ = self.e.tc.call(server.app, "POST", path, b"{}", headers=[("host", "evil.example"), ("x-claude-hub", "1")])
+            self.assertEqual(st, 403, path)                                                # Host غير محلي
+            st, _ = self.e.tc.call(server.app, "POST", path, b"{}", headers=[("x-claude-hub", "1"), ("origin", "https://evil.example")])
+            self.assertEqual(st, 403, path)                                                # Origin غريب
+            st, raw = self.e.tc.call(server.app, "POST", path, b"{}", headers=[("x-claude-hub", "1")])
+            self.assertEqual(st, 400, raw[:200])                                           # مركَّب فعلاً، والحارس الداخلي يطلب ‎root‎
 
 
 class Boundaries(unittest.TestCase):

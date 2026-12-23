@@ -1,5 +1,5 @@
 // Typed wrappers over the hub's workspace, Spec-Kit and checkpoint endpoints. No logic here.
-import { del, get, post, put } from './client';
+import { del, get, post, postStream, put } from './client';
 
 export interface RootInfo { root: string; label: string; source: string; exists: boolean; repo: boolean; handoff_running: boolean }
 export interface Entry { name: string; path: string; type: 'dir' | 'file'; locked: boolean; symlink?: boolean; noisy?: boolean; ignored?: boolean; size?: number; mtime?: number }
@@ -74,3 +74,14 @@ export interface CheckpointFile { path: string; status: string; diff: string; pl
 export const checkpoints = (root: string) => get<{ items: Checkpoint[] }>('/api/agent/checkpoints', { root, limit: 30 });
 export const checkpointDiff = (id: string, path?: string, contents = false) =>
   get<{ id: string; files: CheckpointFile[] }>(`/api/agent/checkpoints/${id}/diff`, { path, contents: contents ? '1' : '' });
+
+// ── Ctrl+K inline edit ──────────────────────────────────────────────────────────────────────────────────────────────
+export interface Account { ref: string; label: string; provider: string; enabled: boolean; ready: boolean; default_model?: string | null }
+export interface InlineRequest { root: string; path: string; expect_sha: string; start_line: number; end_line: number; instruction: string; account?: string }
+export interface InlineStart { path: string; start_line: number; end_line: number; sha: string; provider: string; account: string; account_label: string; model: string }
+export interface InlineDone extends InlineStart { replacement: string }
+export interface InlineApplied { ok: boolean; path: string; sha: string; content: string; checkpoint_id: string; start_line: number; removed: number; added: number }
+
+export const accounts = () => get<{ accounts: Account[] }>('/api/providers');
+export const inlinePropose = (body: InlineRequest, on: Record<string, (data: any) => void>, signal?: AbortSignal) => postStream('/api/agent/inline-edit', body, on, signal);
+export const inlineApply = (body: Omit<InlineRequest, 'account'> & { replacement: string }) => post<InlineApplied>('/api/agent/inline-edit/apply', body);

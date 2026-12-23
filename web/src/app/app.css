@@ -154,6 +154,18 @@ a { color: var(--link); text-decoration: none; }
 
 /* ── code surfaces ─────────────────────────────────────────────────────────────────────────────────────────────── */
 .code-host { position: absolute; inset: 0; direction: ltr; text-align: left; }
+
+/* Ctrl+K: the instruction box floats over the top of the editor; the proposal itself is drawn inside the editor */
+.ik { position: absolute; top: 10px; left: 64px; z-index: 6; width: min(560px, calc(100% - 92px)); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--card); border: 1px solid var(--border-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.ik-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ik-row > .field { flex: 1; min-width: 0; }
+.ik-row > .ik-acc { flex: 0 1 190px; }
+.ik-lines { color: var(--text-3); font: 600 11.5px/1 "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
+.ik-via { color: var(--text-2); font-size: 12px; min-width: 0; }
+.ik-err { color: var(--err); background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 8px; padding: 6px 9px; line-height: 1.7; }
+.ik-del { background: var(--err-bg); }
+.ik-del-bar { background: var(--err); width: 3px !important; margin-inline-start: 3px; }
+.ik-add { background: var(--ok-bg); white-space: pre; overflow: hidden; }
 .term-host { position: absolute; inset: 0; padding: 6px 8px; direction: ltr; text-align: left; background: var(--bg); }
 .term-host .xterm, .term-host .xterm-viewport { height: 100%; }
 .out { position: absolute; inset: 0; overflow: auto; margin: 0; padding: 10px 12px; direction: ltr; text-align: left; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.55; }
